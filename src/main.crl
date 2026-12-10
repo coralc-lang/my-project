@@ -1,0 +1,9 @@
+import std::ios::println;
+use lexer;
+
+pub void main()
+{
+    str s = "helloe world";
+    
+    println("Hello, World! {}", s[-1]);
+}

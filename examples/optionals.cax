@@ -1,0 +1,18 @@
+fn find_player(id: u32) Player? { }
+
+fn greet(id: u32) {
+    let p = find_player(id);
+    let name = p?.name ?? "stranger";
+    log.info("hello, {name}");
+}
+
+fn safe_chain(id: u32) {
+    let hp = find_player(id)?.health?.current ?? 0.0;
+    log.info("hp = {hp}");
+}
+
+fn explicit_check(id: u32) {
+    let p = find_player(id);
+    if (p == null) { return }
+    log.info("player {p.name} has {p.health}");
+}

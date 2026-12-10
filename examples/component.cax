@@ -1,0 +1,17 @@
+@component
+struct Health {
+    current: f32 = 100.0,
+    max: f32 = 100.0,
+}
+
+@system(order = "post_physics")
+fn apply_burn() { ... }
+
+@startup
+fn onLoadt() { ... }
+
+@handler("inventory_toggle")
+fn on_toggle() { ... }
+
+@system(stage = "render", enabled = true)
+fn draw_debug() { ... }

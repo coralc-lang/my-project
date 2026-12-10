@@ -1,0 +1,27 @@
+fn explode(e: Entity) {
+    var sprite = e.get(Sprite);
+    var t = 0.0;
+    while (t < 1.0) {
+        t = t + 0.05;
+        sprite.tint = vec3(1.0, 1.0 - t, 1.0 - t);
+        e.set(sprite);
+        yield;
+    }
+    e.despawn();
+}
+
+fn intro_cutscene() {
+    camera.fade_out(0.5);
+    yield wait(0.5);
+    camera.move_to(vec3(0.0, 5.0, 10.0), 2.0);
+    yield wait(2.0);
+    dialog.show("hero", "Where am I?");
+    yield wait_until(input.pressed("interact"));
+    dialog.hide();
+    camera.fade_in(0.5);
+}
+
+fn on_bullet_fired(e: Entity) {
+    start explode(e);
+    start spawn_smoke_trail(e);
+}

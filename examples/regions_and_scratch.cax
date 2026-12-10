@@ -1,0 +1,19 @@
+@system
+fn heavy_ai() {
+    // Frame-scoped scratch: bump-allocated, freed at end of frame
+    scratch {
+        let candidates = query(Enemy).without(Dead).collect();
+        candidates.sort_by(|a, b| a.distance_to_player() - b.distance_to_player());
+        for c in candidates.take(10) {
+            c.run_behavior();
+        }
+    }
+
+    // Named region: bump-allocated, freed at block exit
+    region level_load {
+        let tree = build_bvh(load_geometry());
+        for e in tree.query(frustum) {
+            e.render();
+        }
+    }
+}

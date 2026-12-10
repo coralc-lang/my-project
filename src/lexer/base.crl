@@ -1,0 +1,12 @@
+pub struct Lexer {
+    str file;
+    u8* cur;
+    usize col;
+    usize line;
+
+    bool atEnd() { return self.pos >= self.len }
+
+    u8 peek() {
+        if 
+    }
+}

@@ -1,0 +1,6 @@
+let name = "Hero";
+let hp: f32 = 42.0;
+let max: f32 = 100.0;
+
+log.info("{name}: {hp}/{max} ({hp * 100.0 / max}%)");
+log.info("status: {if_you_have_it() ?? \"unknown\"}");

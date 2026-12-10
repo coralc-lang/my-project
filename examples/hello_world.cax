@@ -1,0 +1,5 @@
+import engine.log.{info}
+
+fn onLoad() {
+    info("hello, world");
+}

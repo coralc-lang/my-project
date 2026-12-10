@@ -1,0 +1,25 @@
+@system
+fn damage_near(center: Vec3, radius: f32) {
+    for (e, pos, hp) in query(Transform, Health).without(Dead) {
+        let d = (pos.position - center).length();
+        if (d < radius) {
+            hp.damage(5.0, DamageType.Fire);
+        }
+    }
+}
+
+@system
+fn spawn_ambient() {
+    let free = query(AmbientSpawner).without(Spawned);
+    for (e, spawner) in free.changed_since(frame.last) {
+        let child = world.spawn();
+        child.set(Transform { position: spawner.position });
+        e.set(Spawned { });
+    }
+}
+
+@system
+fn just_count() {
+    let n = query(Enemy).without(Dead).count();
+    log.info("alive enemies: {n}");
+}

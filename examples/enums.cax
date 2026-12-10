@@ -1,0 +1,25 @@
+enum Color {
+    Red,
+    Green,
+    Blue,
+    Rgb(r: u8, g: u8, b: u8),
+}
+
+fn to_hex(c: Color) str {
+    switch c {
+        Color.Red   => { return "#ff0000" }
+        Color.Green => { return "#00ff00" }
+        Color.Blue  => { return "#0000ff" }
+        Color.Rgb(r, g, b) => {
+            return "#{hex(r)}{hex(g)}{hex(b)}";
+        }
+    }
+}
+
+fn describe(c: Color) str {
+    return match c {
+        Color.Red => "warm",
+        Color.Blue => "cool",
+        else => "mixed",
+    };
+}

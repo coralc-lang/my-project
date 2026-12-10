@@ -1,0 +1,144 @@
+/* 
+ * Caxle language commons
+ */
+
+pub str HostOs() {
+    return flag (host) {
+        windows => "windows",
+        linux => "linux",
+        android => "android",
+        macos => "macos",
+        // else => "Invalid platform! Select on on the list with `--platform`!"
+    };
+}
+
+pub str HostArch() {
+    return flag (arch) {
+        arm64 => "arm64",
+        x86_64 => "x86_64",
+        wasm32 => "wasm32",
+        // else => "Invalid platform! Select on on the list with `--platform`!"
+    };
+}
+
+pub enum TokenKind
+{
+    Eof,
+    Unknown,
+    Ident,
+    Int,
+    Float,
+    Str,
+    CharLit,
+    Manifest,
+
+    As,
+    Async,
+    Await,
+    Break,
+    Const,
+    Continue,
+    Dyn,
+    Else,
+    Extend,
+    Extern,
+    False,
+    Fn,
+    For,
+    If,
+    In,
+    Let,
+    Pub,
+    Return,
+    Self,
+    Struct,
+    Switch,
+    Trait,
+    True,
+    Type,
+    Use,
+    Var,
+    Variant,
+    While,
+
+    LParen,
+    RParen,
+    LBrace,
+    RBrace,
+    LBracket,
+    RBracket,
+    Comma,
+    Semicolon,
+    Colon,
+    ColonColon,
+    Dot,
+    DotDot,
+    DotDotEq,
+    Ellipsis,
+    At,
+    Question,
+    Arrow,
+    FatArrow,
+
+    Plus,
+    Minus,
+    Star,
+    Slash,
+    Percent,
+    Amp,
+    Pipe,
+    Caret,
+    Less,
+    Greater,
+    Not,
+    Equal,
+
+    PlusEqual,
+    MinusEqual,
+    StarEqual,
+    SlashEqual,
+    PercentEqual,
+    AmpEqual,
+    PipeEqual,
+    CaretEqual,
+    ShlEqual,
+    ShrEqual,
+    EqualEqual,
+    NotEqual,
+    LessEqual,
+    GreaterEqual,
+    And,
+    Or,
+    Shl,
+    Shr,
+
+    TyI8,
+    TyI16,
+    TyI32,
+    TyI64,
+    TyIsize,
+    TyU8,
+    TyU16,
+    TyU32,
+    TyU64,
+    TyUsize,
+    TyF32,
+    TyF64,
+    TyBool,
+    TyChar,
+    TyString,
+    TyStr
+}
+
+pub struct Token
+{
+    TokenKind kind;
+    str text;
+    usize line;
+    usize col;
+}
+
+pub bool matchWord(str& s, str& w) {
+    return s.equals(w); // uses faster algorithm, and is word compare plus rep instruction on x86, pus is inlined
+}
+
