@@ -19,7 +19,7 @@ fn explode(e: Entity) {
     e.despawn();
 }
 
-fn intro_cutscene() {
+fn introCutscene() {
     camera.fade_out(0.5);
     yield wait(0.5);
     camera.move_to(vec3(0.0, 5.0, 10.0), 2.0);
@@ -35,6 +35,6 @@ fn on_bullet_fired(e: Entity) {
 }
 
 @system
-fn demo_cutscene() {
-    start intro_cutscene();
+fn demoCutscene() {
+    start introCutscene();
 }

@@ -18,22 +18,21 @@ fn apply_burn() {
         health.current = health.current - burn.damage_per_second;
         if (health.current <= 0.0) {
             e.set(Dead { });
-        };
+        }
     }
 }
 
-@startup
-fn on_start() {
+fn onLoad() {
     log.info("component example ready");
 }
 
 @handler("inventory_toggle")
-fn on_toggle() {
+fn onToggle() {
     log.info("inventory toggled");
 }
 
 @system(stage = "render")
-fn draw_debug() {
+fn drawDebug() {
     let count = query(Health).count();
     log.info("health components: {count}");
 }

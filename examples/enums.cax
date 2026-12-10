@@ -30,7 +30,6 @@ fn report(c: Color) {
     };
 }
 
-@system
 fn demo_colors() {
     let c = Color.Rgb(10, 20, 30);
     log.info("color = {to_hex(c)} ({describe(c)})");
