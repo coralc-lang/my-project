@@ -1,21 +1,20 @@
-fn parse_age(s: str) !i32 {
-    let n = try to_int(s);
+fn require_positive(n: i32) !i32 {
     if (n < 0) {
-        return error("age must be non-negative, got {n}");
-    }
+        return error("expected a positive number, got {n}");
+    };
     return n;
 }
 
-fn setup_player(s: str) {
-    let age = parse_age(s) catch |err| {
-        log.error("setup failed: {err}");
+fn setup(n: i32) {
+    let value = require_positive(n) catch |err| {
+        log.error("setup failed: {err.message}");
         return;
     };
-    log.info("player age = {age}");
+    log.info("value = {value}");
 }
 
-fn try_chain() !void {
-    let a = try parse_age("10");
-    let b = try parse_age("20");
-    log.info("sum = {a + b}");
+fn try_chain(a: i32, b: i32) !i32 {
+    let x = try require_positive(a);
+    let y = try require_positive(b);
+    return x + y;
 }

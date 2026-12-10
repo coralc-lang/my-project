@@ -46,8 +46,13 @@ File extension: **`.cax`**.
 ### 2.1 Encoding and whitespace
 
 - Source is UTF-8.
-- Newlines separate statements. Semicolons are optional and SHOULD NOT be
-  written.
+- Statements are terminated with `;`. Newlines are whitespace and carry no
+  syntactic meaning.
+- Loop statements (`while`, `loop`, `for`) are self-delimiting and do not take
+  a trailing `;`.
+- `if`/`else` and `switch` are expressions. Used as statements, they require a
+  trailing `;` like any other expression statement.
+- A block's final expression may omit `;`; it then becomes the block's value.
 - Indentation is not significant.
 - `//` starts a line comment. `/* ... */` is a block comment; block comments do
   not nest.
@@ -74,16 +79,16 @@ Reserved words in v0:
 ```text
 as        break     catch     continue  else      enum      false
 fn        for       if        import    in        let       loop
-match     null      pub       region    return    scratch   self
-start     struct    true      try       var       while     yield
+switch    null      pub       return    self      start     struct
+true      try       var       while     yield
 ```
 
 Reserved for future revisions (MUST NOT be used as identifiers):
 
 ```text
 async     await     class     const     consume   dyn       extend
-extern    move      promote   share     shared    trait     type
-use       variant
+extern    move      share     shared    trait     type      use
+variant
 ```
 
 Primitive type names are also reserved:
@@ -107,18 +112,20 @@ bool char f32 f64 i8 i16 i32 i64 isize str u8 u16 u32 u64 usize void
 - Struct construction: `Vec3 { x: 0.0, y: 1.0, z: 2.0 }`.
 - Enum construction: `Color.Red`, `Color.Rgb(255, 0, 0)`.
 
-There are no implicit numeric conversions. Numeric conversion functions
-(`i32(x)`, `f64(x)`, ...) are defined by the engine prelude.
+There are no implicit numeric conversions. Numeric conversions use constructor
+functions: `i32(x)`, `u32(x)`, `f32(x)`, `f64(x)`, and so on. Integer narrowing
+wraps modulo the target width; float-to-integer conversion truncates toward
+zero and traps on NaN or out-of-range values.
 
 ### 2.5 Paths and imports
 
 `.` is the path separator:
 
 ```cax
-import engine.math.{Vec3, vec3}
-import engine.ecs
-import "systems/combat" as combat
-import "systems/save".{save_game, load_game}
+import engine.math.{Vec3, vec3};
+import engine.ecs;
+import "systems/combat" as combat;
+import "systems/save".{save_game, load_game};
 ```
 
 - `engine.*` paths resolve to engine-provided modules.
@@ -135,8 +142,8 @@ wildcard import in v0.
 The following engine namespaces are available in every file without an import:
 
 ```text
-assets   camera   dialog   frame   game   input   log   physics
-time     world
+assets   camera   dialog   frame   game   input   log   math
+physics  time     world
 ```
 
 Types and functions from these modules use their public names, e.g.
@@ -172,14 +179,28 @@ Types and functions from these modules use their public names, e.g.
 
 ### 3.3 Arrays
 
-- `[T]` is a dynamic array.
-- `[T; N]` is a fixed-size array.
-- Array literals produce `[T]` unless the expected type is `[T; N]`.
-- `[T]` supports `len()`, `push`, `pop`, `insert`, `remove`, `clear`, `take`,
+Cax uses C-style array type suffixes, not Rust bracket types:
+
+- `T[]` is a dynamic array.
+- `T[N]` is a fixed-size (inline) array. `N` is an integer literal.
+- Array literals are written `[a, b, c]` or `[]`.
+- An array literal produces `T[]` unless the expected type is `T[N]`.
+- `T[]` supports `len()`, `push`, `pop`, `insert`, `remove`, `clear`, `take`,
   `sort_by`, and iteration.
+- `T[N]` supports `len()` (compile-time constant), indexing, and iteration.
+
+Suffixes compose left to right:
+
+```cax
+i32[]        // dynamic array of i32
+i32[3]       // fixed array of 3 i32
+i32?[]       // dynamic array of optional i32
+i32[]?       // optional dynamic array
+(i32[])[]    // dynamic array of dynamic arrays
+```
 
 Dynamic arrays are copy-on-write managed values. Fixed arrays are inline
-values and copy by value.
+values and copy by value. There is no `Array<T>` and no `[T; N]`.
 
 ### 3.4 Optional and error types
 
@@ -224,8 +245,8 @@ No inheritance, generics, traits, or classes in v0.
 ### 4.1 Bindings
 
 ```cax
-let name = "Hero"        // immutable binding
-var hp: f32 = 100.0      // mutable binding
+let name = "Hero";        // immutable binding
+var hp: f32 = 100.0;      // mutable binding
 ```
 
 - `let` bindings cannot be reassigned or mutated.
@@ -254,13 +275,13 @@ Only a mutable location can be mutated:
 `let` bindings and temporaries are not mutable locations.
 
 ```cax
-var hp = Health { current: 100.0 }
-hp.damage(10.0)               // ok
+var hp = Health { current: 100.0 };
+hp.damage(10.0);              // ok
 
-let copy = hp
-copy.damage(10.0)             // error: copy is let
+let copy = hp;
+copy.damage(10.0);            // error: copy is let
 
-e.get(Health).heal(5.0)       // error: get returns a temporary value
+e.get(Health).heal(5.0);      // error: get returns a temporary value
 ```
 
 Non-mutating methods may be called on anything, including temporaries.
@@ -280,13 +301,13 @@ Non-mutating methods may be called on anything, including temporaries.
 
 ```cax
 fn add(a: i32, b: i32) i32 {
-    return a + b
+    return a + b;
 }
 
 pub fn spawn_player(pos: Vec3) Entity {
-    let e = world.spawn()
-    e.set(Transform { position: pos })
-    return e
+    let e = world.spawn();
+    e.set(Transform { position: pos });
+    return e;
 }
 ```
 
@@ -294,14 +315,15 @@ pub fn spawn_player(pos: Vec3) Entity {
 - Parameters are `name: Type`.
 - Functions are called `f(args)`.
 - There is no overloading in v0.
-- `return expr` exits early. A block may also end in a tail expression whose
-  value is the block's value:
+- `return expr;` exits early. A block may also end in a tail expression whose
+  value is the block's value. The final expression omits `;`; adding `;` makes
+  it a statement and the block becomes `void` (unless it ends with `return`):
 
 ```cax
 fn add(a: i32, b: i32) i32 { a + b }   // equivalent
 ```
 
-The tail-expression rule applies to all blocks, including closures, `match`
+The tail-expression rule applies to all blocks, including closures, `switch`
 arms, and `catch` handlers.
 
 ### 5.2 Structs
@@ -313,7 +335,7 @@ struct Vec3 {
     z: f32,
 
     fn length(self) f32 {
-        return sqrt(self.x * self.x + self.y * self.y + self.z * self.z)
+        return sqrt(self.x * self.x + self.y * self.y + self.z * self.z);
     }
 }
 ```
@@ -326,8 +348,8 @@ struct Vec3 {
 - Construction:
 
 ```cax
-let v = Vec3 { x: 0.0, y: 0.0, z: 0.0 }
-let hp = Health { }                 // all defaults
+let v = Vec3 { x: 0.0, y: 0.0, z: 0.0 };
+let hp = Health { };                // all defaults
 ```
 
 - Omitted fields use their defaults. A field without a default MUST be
@@ -345,7 +367,7 @@ struct Health {
     fn fraction(self) f32 { self.current / self.max }
 
     fn damage(self, amount: f32) {
-        self.current = max(0.0, self.current - amount)
+        self.current = max(0.0, self.current - amount);
     }
 }
 ```
@@ -371,8 +393,8 @@ enum Color {
 - Variants without payloads are values: `Color.Red`.
 - Variants with payloads are constructed with call syntax:
   `Color.Rgb(255, 0, 0)`.
-- Payload fields are positional. Use `match` to bind them.
-- Enums are exhaustively matched unless an `else` arm is present (§6.3).
+- Payload fields are positional. Use `switch` to bind them.
+- Enums are exhaustively switched unless an `else` arm is present (§6.3).
 
 ### 5.5 Attributes
 
@@ -402,9 +424,9 @@ fn on_toggle() { ... }
 Rules:
 
 - `@component` structs MUST have a fixed, reflectable layout. Allowed field
-  types in v0: primitives, enums, plain structs, optionals of those,
-  `Entity`, and engine handles. Strings, dynamic arrays, closures, and function
-  values are not allowed in components in v0.
+  types in v0: primitives, enums, plain structs, fixed arrays (`T[N]`),
+  optionals of those, `Entity`, and engine handles. Strings, dynamic arrays
+  (`T[]`), closures, and function values are not allowed in components in v0.
 - `@component` may not be combined with `@system`, `@startup`, or `@handler`.
 - `@system` functions take **no user parameters** in v0. Read data from
   queries, resources, or module globals.
@@ -419,8 +441,8 @@ Rules:
 ### 5.6 Module globals
 
 ```cax
-let START_POS: Vec3 = Vec3 { x: 0.0, y: 0.0, z: 0.0 }
-var session_time: f32 = 0.0
+let START_POS: Vec3 = Vec3 { x: 0.0, y: 0.0, z: 0.0 };
+var session_time: f32 = 0.0;
 ```
 
 - Module `let`/`var` initializers run once, after imported modules are
@@ -444,71 +466,89 @@ methods; methods live in the type's own body.
 
 ```cax
 {
-    let x = 1
-    let y = 2
+    let x = 1;
+    let y = 2;
     x + y
 }
 ```
 
-A block introduces a scope. Its value is its final expression, if any;
-otherwise `void`. `return`, `break`, and `continue` exit early.
+A block introduces a scope. Statements are terminated with `;`. Its value is
+its final expression when that expression omits `;`; otherwise the block is
+`void`. `return;`, `break;`, and `continue;` exit early.
 
 ### 6.2 `if`
 
 ```cax
 if (hp <= 0.0) {
-    e.set(Dead { })
+    e.set(Dead { });
 } else if (hp < 25.0) {
-    log.warn("low health")
+    log.warn("low health");
 } else {
-    log.info("ok")
-}
+    log.info("ok");
+};
+```
+
+`if`/`else` is also an expression:
+
+```cax
+let label = if (hp <= 0.0) {
+    "dead"
+} else if (hp < 25.0) {
+    "low"
+} else {
+    "ok"
+};
 ```
 
 - Parentheses around the condition are required.
 - The condition MUST be `bool`; there is no truthiness.
-- `if` is a statement; in expression position it requires an `else` unless the
-  expected type is `void`.
+- Both branches of an `if` expression MUST produce compatible types. The `else`
+  branch is required unless the expected type is `void`.
+- Used as a statement, `if` is an expression statement and requires `;`.
 
-### 6.3 `match`
+### 6.3 `switch`
 
-`match` is the only conditional-pattern construct. There is no `switch`.
+`switch` is the pattern-dispatch expression. There is no `match` keyword.
 
 ```cax
-let name = match color {
+let name = switch color {
     Color.Red => "red",
     Color.Green => "green",
     Color.Blue => "blue",
     Color.Rgb(r, g, b) => rgb_to_hex(r, g, b),
     else => "unknown",
-}
+};
 ```
 
-- `match` is an expression.
+- `switch` is an expression and may be used in `let`, assignment, `return`,
+  and other expression positions.
 - Arms are separated by commas. A trailing comma is allowed.
+- An arm body is an expression. A block arm uses its tail expression as its
+  value; statements inside the block are semicolon-terminated.
 - Patterns: literals, enum variants with optional bindings, and `else`.
 - `else` is the catch-all arm and must be last.
-- Every enum match MUST be exhaustive or contain `else`.
+- Every enum switch MUST be exhaustive or contain `else`.
 - There is no fallthrough.
 - Patterns cannot contain guards in v0.
+- Used as a statement, `switch` is an expression statement and requires `;`.
 
 ### 6.4 Loops
 
 ```cax
 while (i < 10) {
-    i += 1
+    i += 1;
 }
 
 loop {
-    if (done) { break }
+    if (done) { break; };
 }
 
 for n in nums {
-    total += n
+    total += n;
 }
 
 for (e, pos, hp) in query(Transform, Health).without(Dead) {
-    hp.damage(5.0)
+    hp.damage(5.0);
 }
 ```
 
@@ -522,8 +562,8 @@ for (e, pos, hp) in query(Transform, Health).without(Dead) {
 ### 6.5 `let` and `var` statements
 
 ```cax
-let x = 1
-var total: f32 = 0.0
+let x = 1;
+var total: f32 = 0.0;
 ```
 
 Bindings are block-scoped. Shadowing is allowed in an inner scope.
@@ -531,9 +571,9 @@ Bindings are block-scoped. Shadowing is allowed in an inner scope.
 ### 6.6 Assignment
 
 ```cax
-total = total + 1
-total += 1
-pos.x = 3.0
+total = total + 1;
+total += 1;
+pos.x = 3.0;
 ```
 
 Assignments are statements. Supported compound operators:
@@ -570,7 +610,7 @@ wraps in release builds unless the engine is configured otherwise.
 String literals interpolate with `{expr}`:
 
 ```cax
-log.info("{name}: {hp}/{max} ({hp * 100.0 / max}%)")
+log.info("{name}: {hp}/{max} ({hp * 100.0 / max}%)");
 ```
 
 - `{{` and `}}` produce literal braces.
@@ -585,15 +625,17 @@ log.info("{name}: {hp}/{max} ({hp * 100.0 / max}%)")
 ### 6.9 Closures
 
 ```cax
-let double = |x: i32| x * 2
-let add = |a: i32, b: i32| { a + b }
-let log_it = || { log.info("called") }
+let double = |x: i32| x * 2;
+let add = |a: i32, b: i32| { a + b };
+let log_it = || { log.info("called"); };
 ```
 
 - Closure parameters are enclosed in `|...|`.
 - A closure body is either an expression or a block.
 - Closures capture by value in v0. Capturing a `var` copies its value at
-  closure creation.
+  closure creation. The closure's captured environment is immutable.
+- A closure value is a function pointer plus its captured environment. The
+  environment is managed storage and is freed when the last closure value dies.
 - `share` closures and reference captures are future work.
 - The empty parameter list is written `||`. The parser treats `||` as a closure
   introducer when it appears where an expression is expected.
@@ -610,8 +652,8 @@ let log_it = || { log.info("called") }
 Operators:
 
 ```cax
-let name = player?.name ?? "stranger"
-let hp = find_player(id)?.health?.current ?? 0.0
+let name = player?.name ?? "stranger";
+let hp = find_player(id)?.health?.current ?? 0.0;
 ```
 
 - `x?.field` / `x?.method()` is optional chaining. If `x` is `null`, the result
@@ -621,15 +663,15 @@ let hp = find_player(id)?.health?.current ?? 0.0
 - `return` is an expression of type `!` (never), so `?? return` is legal:
 
 ```cax
-let enemy = e.get(Enemy) ?? return
+let enemy = e.get(Enemy) ?? return;
 ```
 
 Flow narrowing:
 
 ```cax
-let p = find_player(id)
-if (p == null) { return }
-log.info("player {p.name}")   // p is Player here
+let p = find_player(id);
+if (p == null) { return; };
+log.info("player {p.name}");  // p is Player here
 ```
 
 - After `if (x == null) { return/break/continue }`, `x` is narrowed to non-null
@@ -647,11 +689,11 @@ Cax uses error unions, not exceptions.
 
 ```cax
 fn parse_age(s: str) !i32 {
-    let n = try to_int(s)
+    let n = try to_int(s);
     if (n < 0) {
-        return error("age must be non-negative, got {n}")
-    }
-    return n
+        return error("age must be non-negative, got {n}");
+    };
+    return n;
 }
 ```
 
@@ -669,17 +711,17 @@ fn parse_age(s: str) !i32 {
 ```cax
 fn setup_player(s: str) {
     let age = parse_age(s) catch |err| {
-        log.error("setup failed: {err.message}")
-        return
-    }
-    log.info("player age = {age}")
+        log.error("setup failed: {err.message}");
+        return;
+    };
+    log.info("player age = {age}");
 }
 
 fn load_texture(path: str) Texture? {
     return assets.load(path) catch |err| {
-        log.error("missing texture {path}: {err.message}")
+        log.error("missing texture {path}: {err.message}");
         null
-    }
+    };
 }
 ```
 
@@ -722,7 +764,7 @@ fields.
 
 ```cax
 for (e, pos, player) in query(Transform, Player) {
-    pos.position = pos.position + vec3(0.0, 0.0, player.speed)
+    pos.position = pos.position + vec3(0.0, 0.0, player.speed);
 }
 ```
 
@@ -744,8 +786,8 @@ query(Enemy).without(Dead).collect()
   - `.changed_since(tick)` filters to rows whose components changed at or after
     `tick`. `frame.last` is the previous frame's tick.
   - `.count() usize` counts rows.
-  - `.collect()` collects rows into a `[Row]` array. The row tuple type is
-    inferred.
+  - `.collect()` collects rows into a `Row[]` array. The row type is
+    internal and only usable through `for` destructuring.
 
 - A mutable access through a query binding marks the component changed for
   `changed_since` purposes.
@@ -755,19 +797,23 @@ query(Enemy).without(Dead).collect()
 
 ### 9.3 Nested queries
 
-Nested query loops are allowed only when their mutable component sets are
-disjoint, so two live `&mut` references can never alias:
+Nested query loops are allowed only when their component sets are entirely
+disjoint. Query bindings are mutable places even when the body only reads them,
+so overlapping query refs could alias. The compiler MUST reject an inner query
+that lists any component type already listed by an active outer query.
 
 ```cax
 for (b, bpos, bullet) in query(Transform, Bullet) {
-    for (e, epos, hp) in query(Transform, Health).without(Bullet) {
+    for (e, hp) in query(Health).without(Bullet) {
+        let epos = e.get(Transform) ?? continue;
         ...
     }
 }
 ```
 
-The compiler MUST reject nested queries whose mutable component sets overlap.
-Read-only components may overlap. If the compiler cannot prove disjointness,
+The inner loop reads `Transform` through a copied value from `e.get`, so no
+layout is shared. If a query needs data from an outer component, copy it with
+`e.get` or restructure the query. If the compiler cannot prove disjointness,
 the query is rejected in v0.
 
 ### 9.4 Structural changes during iteration
@@ -791,9 +837,9 @@ loop runs. It also means the following is safe:
 ```cax
 for (e, bullet) in query(Bullet) {
     if (bullet.lifetime <= 0.0) {
-        e.despawn()       // queued
-        continue
-    }
+        e.despawn();      // queued
+        continue;
+    };
 }
 ```
 
@@ -835,13 +881,13 @@ are stackless state machines whose live locals are stored in a coroutine arena.
 ### 10.1 Suspension forms
 
 ```cax
-yield                        // resume next frame
-yield wait(0.5)              // resume after 0.5 seconds
-yield wait_until(input.pressed("interact"))
-yield patrol(e, 2.0)         // run a child coroutine to completion
+yield;                       // resume next frame
+yield wait(0.5);             // resume after 0.5 seconds
+yield wait_until(input.pressed("interact"));
+yield patrol(e, 2.0);        // run a child coroutine to completion
 ```
 
-- `yield;` suspends until the next frame.
+- `yield` suspends until the next frame.
 - `yield wait(seconds)` suspends for a duration.
 - `yield wait_until(condition)` evaluates `condition` each frame and resumes
   when it is `true`.
@@ -852,8 +898,8 @@ yield patrol(e, 2.0)         // run a child coroutine to completion
 ### 10.2 Starting coroutines
 
 ```cax
-start explode(e)
-start intro_cutscene()
+start explode(e);
+start intro_cutscene();
 ```
 
 - `start f(args)` schedules a detached coroutine and continues immediately.
@@ -872,7 +918,7 @@ start intro_cutscene()
 
 ```cax
 while (e.is_alive()) {
-    yield wait(1.0)
+    yield wait(1.0);
 }
 ```
 
@@ -912,46 +958,27 @@ This section defines the v0 surface. The full arena/ownership design is in
 
 - Primitive values, structs, enums, fixed arrays, and handles live inline or on
   the stack and copy on assignment.
-- `str`, `[T]`, closures, and coroutine tasks are managed values: the visible
+- `str`, `T[]`, closures, and coroutine tasks are managed values: the visible
   value is a handle, and the backing storage is managed by the runtime.
-- `str` and `[T]` use copy-on-write.
+- `str` and `T[]` use copy-on-write.
 - Engine handles are reference-counted by the engine, not by the language.
 
 ### 12.2 Allocation contexts
 
-The target model allocates managed storage in the nearest enclosing arena:
-
-| Context | Lifetime | Syntax |
+| Context | Lifetime | Use |
 |---|---|---|
-| Stack | Function frame | automatic for value types |
-| Frame scratch | Current engine frame | automatic in non-yielding functions (v1) |
-| Scratch block | Block exit | `scratch { ... }` |
-| Region | Block exit | `region name { ... }` |
-| Coroutine | Coroutine completion or trap | automatic in yielding functions |
-| Heap | Process lifetime / last reference | module globals, escaped values |
+| Stack / inline | Function frame | value types |
+| Coroutine arena | Coroutine completion or trap | locals live across `yield` |
+| Heap | Last managed reference | escaped values, module globals |
 
-v0 may implement only a subset (stack, heap/COW, explicit `scratch`, `region`,
-and coroutine arenas). v1 completes automatic context inference and escape
-analysis.
+v0 implements inline values, heap COW, and coroutine arenas.
 
 ### 12.3 Escape
 
-- Returning a managed value promotes it into the caller's arena.
-- Storing a managed value into a longer-lived location requires explicit
-  `promote`:
-
-```cax
-var module_cache: [Point] = []
-
-@system
-fn cache_paths() {
-    let p = compute_paths()
-    module_cache = promote p
-}
-```
-
-- `promote` is an expression. The compiler rejects silent escape from
-  `scratch`, `region`, or coroutine storage.
+- Returning a managed value, or storing it into a longer-lived location, moves
+  its backing storage to the heap when necessary.
+- This heap copy is an implementation detail inserted by the compiler; the user
+  does not write it.
 - `consume` and `move` are reserved for future ownership-transfer
   optimizations; they are not part of v0.
 
@@ -975,6 +1002,25 @@ These are specified as the v1 target in
 - Hot reload is not supported in v0. If it is added later, it will need an
   explicit re-initialization protocol.
 
+### 12.6 Raw mode
+
+Engine bindings may opt into hidden raw mode with `#![raw]` as the first item
+in a file. Raw mode is not inherited by importers and is restricted by the
+build allowlist.
+
+- Raw files may use `*T`/`*const T`, unary `&` and `*`, pointer arithmetic,
+  `extern fn`, and explicit engine allocation APIs.
+- The automatic allocation/escape pass is skipped. The raw author must place
+  managed storage explicitly.
+- Normal modules cannot name raw pointer types.
+- A raw module's public API MUST NOT expose raw pointers; expose safe values or
+  opaque engine handles instead.
+- Bounds checks, type checking, optionals/errors, and query checks remain
+  active in safe code.
+
+Full details are in
+[`memory-model.md`](memory-model.md#7-raw-mode-and-engine-bindings).
+
 ---
 
 ## 13. Engine integration and reflection
@@ -994,7 +1040,7 @@ artifact.
 
 Engine ABI additions (queries, component registration, arenas, coroutine
 scheduler, async assets, string return ownership) are listed in the
-[ABI notes](memory-model.md#engine-abi-notes).
+[ABI notes](memory-model.md#8-engine-abi-notes).
 
 ---
 
@@ -1019,7 +1065,7 @@ Until the lexer/parser land, `coralc build` only validates the Coral skeleton.
 4. ECS type checking: components, queries, systems, structural commands.
 5. Coroutine lowering.
 6. Runtime and engine ABI.
-7. Arena/escape analysis (v1).
+7. Automatic allocation/escape optimization (v1).
 8. Classes, shared data, cycle collection (v1+).
 
 ---
@@ -1032,14 +1078,15 @@ not by drifting examples.
 | Topic | Decision |
 |---|---|
 | Extension | `.cax` |
-| Statements | Newline-separated; semicolons optional and not used |
+| Statements | Semicolon-terminated; newlines are whitespace; loop statements are self-delimiting |
+| Block values | Final expression without `;` is the value; a trailing `;` makes the block `void` |
 | Fields/variants | Comma-separated |
-| Conditional patterns | `match` only; `switch` removed |
+| Conditional patterns | `switch` and `if`/`else` are expressions; no `match` |
 | String interpolation | `{expr}`; `{{`/`}}` escapes; no `#{...}` |
 | Imports | `import`, dot paths, quoted local paths, `as`, `{...}` |
 | Functions | `fn f(params) Ret`; methods in type body |
 | Mutation | `let`/`var` + inferred mutating methods; no `inout` |
-| Arrays | `[T]` dynamic; `[T; N]` fixed |
+| Arrays | `T[]` dynamic; `T[N]` fixed |
 | Strings | Immutable COW `str`; literals interned |
 | Optionals | `T?`, `null`, `??`, `?.`, flow narrowing |
 | Errors | `!T`, prefix `try`, `catch |err|`, `error(str)` |
@@ -1047,7 +1094,7 @@ not by drifting examples.
 | Entry | `@startup`; no magic `onLoad` |
 | ECS writes | Query refs immediate; structural commands deferred |
 | Coroutines | `yield`, `start`, `yield child()` |
-| Memory v0 | Values + COW managed values + explicit scratch/region |
+| Memory v0 | Values + COW managed values + heap/coroutine arenas |
 | Classes/shared/GC | v1 |
 
 ### Open questions
@@ -1055,14 +1102,13 @@ not by drifting examples.
 1. Should system parameters be injected from resources, or remain zero-arg?
 2. Should `@system` support explicit ordering (`after`/`before`) in v0 or later?
 3. Should `str` support byte indexing, code-point indexing, or both?
-4. Are tuples a first-class type, or only destructuring patterns?
-5. How should `@handler` payloads be typed?
-6. Do we need a postfix error-propagation operator for fluency, given `try`
+4. How should `@handler` payloads be typed?
+5. Do we need a postfix error-propagation operator for fluency, given `try`
    already works?
-7. When classes arrive, do we keep `struct` value semantics exactly as-is and
+6. When classes arrive, do we keep `struct` value semantics exactly as-is and
    add `class` as a separate reference type, or introduce a single type with an
    allocation annotation?
-8. Is hot reload a hard requirement? If so, module initialization and resource
+7. Is hot reload a hard requirement? If so, module initialization and resource
    lifetime must be redesigned.
 
 ---

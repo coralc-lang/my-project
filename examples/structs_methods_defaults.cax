@@ -1,33 +1,47 @@
-fn classify(n: i32) str {
-    if (n < 0) { return "negative" }
-    if (n == 0) { return "zero" }
-    return "positive";
+struct Vec3 {
+    x: f32 = 0.0,
+    y: f32 = 0.0,
+    z: f32 = 0.0,
+
+    fn length(self) f32 {
+        return math.sqrt(self.x * self.x + self.y * self.y + self.z * self.z);
+    }
+
+    fn add(self, other: Vec3) Vec3 {
+        return Vec3 {
+            x: self.x + other.x,
+            y: self.y + other.y,
+            z: self.z + other.z,
+        };
+    }
 }
 
-fn sum_to(n: i32) i32 {
-    var total: i32 = 0;
-    var i = 0;
-    while (i <= n) {
-        total = total + i;
-        i += 1;
+@component
+struct Health {
+    current: f32 = 100.0,
+    max: f32 = 100.0,
+
+    fn fraction(self) f32 {
+        return self.current / self.max;
     }
-    return total;
+
+    fn damage(self, amount: f32) {
+        self.current = self.current - amount;
+        if (self.current < 0.0) { self.current = 0.0; };
+    }
 }
 
-fn skip_odd(nums: [i32]) i32 {
-    var sum = 0;
-    for n in nums {
-        if (n % 2 == 1) { continue }
-        if (n > 1000) { break }
-        sum = sum + n;
-    }
-    return sum;
-}
+@system
+fn test_structs() {
+    let origin = Vec3 { };
+    let up = Vec3 { y: 1.0 };
+    let moved = origin.add(up);
+    log.info("length = {moved.length()}");
 
-fn forever_until_stop() {
-    var i = 0;
-    loop {
-        i = i + 1;
-        if (i >= 10) { break }
-    }
+    var hp = Health { };
+    hp.damage(25.0);
+    log.info("hp = {hp.current}/{hp.max} ({hp.fraction()})");
+
+    let snapshot = hp;
+    log.info("snapshot = {snapshot.current}");
 }

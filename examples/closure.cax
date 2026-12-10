@@ -1,17 +1,21 @@
 let double = |x: i32| x * 2;
 let add = |a: i32, b: i32| { a + b };
-let no_args = || { log.info("called") };
+let announce = || { log.info("called"); };
 
-fn map(nums: [i32], f: fn(i32) i32) [i32] {
-    var out: [i32] = [];
+fn map(nums: i32[], f: fn(i32) i32) i32[] {
+    var out: i32[] = [];
     for n in nums {
         out.push(f(n));
     }
     return out;
 }
 
-fn demo() {
-    let nums = [1, 2, 3, 4];
+fn demo_closures() {
+    let nums: i32[] = [1, 2, 3, 4];
     let doubled = map(nums, double);
-    let summed = map(nums, |n| n + 100);
+    let increased = map(nums, |n| n + 100);
+    let sum = add(2, 3);
+
+    announce();
+    log.info("doubled = {doubled.len()}, increased = {increased.len()}, sum = {sum}");
 }

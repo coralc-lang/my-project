@@ -2,24 +2,37 @@ enum Color {
     Red,
     Green,
     Blue,
-    Rgb(r: u8, g: u8, b: u8),
+    Rgb(u8, u8, u8),
 }
 
 fn to_hex(c: Color) str {
-    switch c {
-        Color.Red   => { return "#ff0000" }
-        Color.Green => { return "#00ff00" }
-        Color.Blue  => { return "#0000ff" }
-        Color.Rgb(r, g, b) => {
-            return "#{hex(r)}{hex(g)}{hex(b)}";
-        }
-    }
+    return switch c {
+        Color.Red => "#ff0000",
+        Color.Green => "#00ff00",
+        Color.Blue => "#0000ff",
+        Color.Rgb(r, g, b) => "{r},{g},{b}",
+    };
 }
 
 fn describe(c: Color) str {
-    return match c {
+    return switch c {
         Color.Red => "warm",
         Color.Blue => "cool",
         else => "mixed",
     };
+}
+
+fn report(c: Color) {
+    switch c {
+        Color.Red => log.info("red"),
+        Color.Blue => log.info("blue"),
+        else => log.info("other"),
+    };
+}
+
+@system
+fn demo_colors() {
+    let c = Color.Rgb(10, 20, 30);
+    log.info("color = {to_hex(c)} ({describe(c)})");
+    report(c);
 }

@@ -1,0 +1,26 @@
+fn build_path() i32[] {
+    var path: i32[] = [];
+    path.push(1);
+    path.push(2);
+    path.push(3);
+    return path;
+}
+
+fn sum_fixed(values: i32[3]) i32 {
+    var total: i32 = 0;
+    for v in values {
+        total = total + v;
+    }
+    return total;
+}
+
+@system
+fn demo_arrays() {
+    var enemies: i32[] = [10, 20, 30];
+    let snapshot = enemies;
+    enemies.push(40);
+    log.info("live = {enemies.len()}, snapshot = {snapshot.len()}");
+
+    let grid: i32[3] = [1, 2, 3];
+    log.info("fixed = {grid.len()}, sum = {sum_fixed(grid)}");
+}

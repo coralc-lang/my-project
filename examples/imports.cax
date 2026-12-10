@@ -1,14 +1,14 @@
-// Named imports — only what you list is in scope
-import engine.math.{Vec3, vec3, lerp, clamp}
-import engine.ecs.{query, Entity}
+import engine.math.{Vec3, vec3, lerp, clamp};
+import engine.physics;
+import "systems/combat" as combat;
+import "systems/save".{save_game, load_game};
 
-// Namespace import
-import engine.physics
-physics.raycast(origin, dir, 100.0);
+@system
+fn demo_imports() {
+    let origin = vec3(0.0, 0.0, 0.0);
+    let direction = vec3(0.0, 0.0, 1.0);
 
-// Aliased
-import "systems/combat" as combat
-combat.spawn_bullet(player);
-
-// Local module, named
-import "systems/save".{save_game, load_game}
+    physics.raycast(origin, direction, 100.0);
+    combat.spawn_bullet(origin);
+    save_game(1);
+}

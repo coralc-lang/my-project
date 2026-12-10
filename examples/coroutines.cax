@@ -1,12 +1,21 @@
+import engine.math.{Vec3, vec3};
+
+@component
+struct Sprite {
+    tint: Vec3 = Vec3 { x: 1.0, y: 1.0, z: 1.0 },
+}
+
 fn explode(e: Entity) {
-    var sprite = e.get(Sprite);
-    var t = 0.0;
+    var sprite = e.get(Sprite) ?? return;
+    var t: f32 = 0.0;
+
     while (t < 1.0) {
         t = t + 0.05;
         sprite.tint = vec3(1.0, 1.0 - t, 1.0 - t);
         e.set(sprite);
         yield;
     }
+
     e.despawn();
 }
 
@@ -23,5 +32,9 @@ fn intro_cutscene() {
 
 fn on_bullet_fired(e: Entity) {
     start explode(e);
-    start spawn_smoke_trail(e);
+}
+
+@system
+fn demo_cutscene() {
+    start intro_cutscene();
 }

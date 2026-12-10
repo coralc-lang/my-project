@@ -4,14 +4,36 @@ struct Health {
     max: f32 = 100.0,
 }
 
-@system(order = "post_physics")
-fn apply_burn() { ... }
+@component
+struct Burn {
+    damage_per_second: f32 = 1.0,
+}
+
+@component
+struct Dead { }
+
+@system(stage = "post_update", enabled = true)
+fn apply_burn() {
+    for (e, health, burn) in query(Health, Burn) {
+        health.current = health.current - burn.damage_per_second;
+        if (health.current <= 0.0) {
+            e.set(Dead { });
+        };
+    }
+}
 
 @startup
-fn onLoadt() { ... }
+fn on_start() {
+    log.info("component example ready");
+}
 
 @handler("inventory_toggle")
-fn on_toggle() { ... }
+fn on_toggle() {
+    log.info("inventory toggled");
+}
 
-@system(stage = "render", enabled = true)
-fn draw_debug() { ... }
+@system(stage = "render")
+fn draw_debug() {
+    let count = query(Health).count();
+    log.info("health components: {count}");
+}

@@ -1,12 +1,22 @@
 fn classify(n: i32) str {
-    if (n < 0) { return "negative" }
-    if (n == 0) { return "zero" }
+    if (n < 0) { return "negative"; };
+    if (n == 0) { return "zero"; };
     return "positive";
+}
+
+fn sign(n: i32) str {
+    return if (n < 0) {
+        "negative"
+    } else if (n == 0) {
+        "zero"
+    } else {
+        "positive"
+    };
 }
 
 fn sum_to(n: i32) i32 {
     var total: i32 = 0;
-    var i = 0;
+    var i: i32 = 0;
     while (i <= n) {
         total = total + i;
         i += 1;
@@ -14,20 +24,20 @@ fn sum_to(n: i32) i32 {
     return total;
 }
 
-fn skip_odd(nums: [i32]) i32 {
-    var sum = 0;
+fn skip_odd(nums: i32[]) i32 {
+    var sum: i32 = 0;
     for n in nums {
-        if (n % 2 == 1) { continue }
-        if (n > 1000) { break }
+        if (n % 2 == 1) { continue; };
+        if (n > 1000) { break; };
         sum = sum + n;
     }
     return sum;
 }
 
-fn forever_until_stop() {
-    var i = 0;
+fn countdown() {
+    var i: i32 = 0;
     loop {
         i += 1;
-        if (i >= 10) { break }
+        if (i >= 10) { break; };
     }
 }

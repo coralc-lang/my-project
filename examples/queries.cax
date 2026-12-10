@@ -1,10 +1,44 @@
+import engine.math.{Vec3};
+
+@component
+struct Transform {
+    position: Vec3,
+}
+
+@component
+struct Health {
+    current: f32 = 100.0,
+    max: f32 = 100.0,
+
+    fn damage(self, amount: f32) {
+        self.current = self.current - amount;
+    }
+}
+
+@component
+struct Enemy { }
+
+@component
+struct Dead { }
+
+@component
+struct AmbientSpawner {
+    position: Vec3,
+}
+
+@component
+struct Spawned { }
+
 @system
-fn damage_near(center: Vec3, radius: f32) {
+fn damage_near() {
+    let center = Vec3 { };
+    let radius: f32 = 5.0;
+
     for (e, pos, hp) in query(Transform, Health).without(Dead) {
         let d = (pos.position - center).length();
         if (d < radius) {
-            hp.damage(5.0, DamageType.Fire);
-        }
+            hp.damage(5.0);
+        };
     }
 }
 

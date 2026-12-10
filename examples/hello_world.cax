@@ -1,5 +1,4 @@
-import engine.log.{info}
-
-fn onLoad() {
-    info("hello, world");
+@startup
+fn boot() {
+    log.info("hello, world");
 }
