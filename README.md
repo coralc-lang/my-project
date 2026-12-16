@@ -64,6 +64,21 @@ src/        Coral compiler skeleton
 tests/      test plan and future test suite
 ```
 
+## Engine examples
+
+- [`examples/lifecycle.cax`](examples/lifecycle.cax) — Mu lifecycle hooks,
+  staged systems, and event handlers.
+- [`examples/input_actions.cax`](examples/input_actions.cax) — rebindable named
+  actions, axis pairs, and mouse buttons.
+- [`examples/physics_character.cax`](examples/physics_character.cax) — spawn a
+  character, apply movement and jumps, and probe the ground.
+- [`examples/assets_handles.cax`](examples/assets_handles.cax) — fallible asset
+  loading into an engine-handle component.
+- [`examples/debug_draw.cax`](examples/debug_draw.cax) — render-stage debug
+  grid, axes, and lines.
+- [`examples/events_cvars.cax`](examples/events_cvars.cax) — cvars, events, and
+  a toggle handler.
+
 ## Build
 
 The Coral build file builds the current executable:

@@ -538,6 +538,9 @@ known at compile time.
 - Stage order is `pre_update`, `update`, `post_update`, `render`.
 - The engine calls `fn onLoad()` once after module initialization and before the
   first frame. It takes no parameters and returns `void`.
+- Other engine lifecycle hooks are engine-defined and may be absent. Mu
+  recognizes `onUpdate(dt: f32)`, `onEvent()`, and `onUnload()`; they follow
+  the engine ABI rather than the zero-argument `@system` rules.
 - `onLoad` and `@system` functions cannot contain `yield` and cannot be inferred
   as yielding.
 - `@handler` payload typing is not defined in v0; handlers are zero-argument.

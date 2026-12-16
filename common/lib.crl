@@ -1,0 +1,40 @@
+/* 
+ * Caxle language commons
+ */
+
+pub mod token = use token;
+
+pub str HostOs() {
+    return flag (host) {
+        // desktop
+        windows => "windows",
+        linux => "linux",
+        macos => "macos",
+        freebsd => "freebsd",
+
+        // mobile, TV and headsets
+        android => "android",
+        ios => "ios",
+        tvos => "tvos",
+        visionos => "visionos",
+
+        // web
+        emscripten => "emscripten",
+
+        else => "Invalid platform! Select one from the list with `--platform`!"
+    };
+}
+
+pub str HostArch() {
+    return flag (arch) {
+        x86_64 => "x86_64",   // PCs, PS4, PS5, Xbox
+        x86 => "x86",         // older PCs
+        arm64 => "arm64",     // phones, Apple Silicon, Switch
+        arm => "arm",         // older Android devices
+        riscv64 => "riscv64", // emerging hardware
+        wasm32 => "wasm32",   // web
+        else => "Invalid architecture! Select one from the list with `--platform`!"
+    };
+}
+
+

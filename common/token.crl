@@ -1,38 +1,23 @@
-/* 
- * Caxle language commons
+/*
+ * Caxle language tokens
  */
 
-pub str HostOs() {
-    return flag (host) {
-        windows => "windows",
-        linux => "linux",
-        android => "android",
-        macos => "macos",
-        // else => "Invalid platform! Select on on the list with `--platform`!"
-    };
-}
-
-pub str HostArch() {
-    return flag (arch) {
-        arm64 => "arm64",
-        x86_64 => "x86_64",
-        wasm32 => "wasm32",
-        // else => "Invalid platform! Select on on the list with `--platform`!"
-    };
-}
-
-pub enum TokenKind
-{
-    Eof, // Misc
+pub enum TokenKind {
+    Eof, // misc
     Unknown,
+    Reserved,
     Ident,
     Int,
     Float,
-    Str,
     CharLit,
-    Reserved,
+    StringStart,
+    StringText,
+    StringEnd,
+    InterpStart,
+    InterpEnd,
 
-    As,  // Keywords
+    // keywords
+    As,
     Break,
     Catch,
     Continue,
@@ -58,16 +43,22 @@ pub enum TokenKind
     Var,
     While,
     Yield,
+    // Async,
+    // Await,
+    // Class,
+    // Const,
+    // Consume,
+    // Dyn,
+    // Extend,
+    // Extern,
+    // Move,
+    // Share,
+    // Shared,
+    // Trait,
+    // Type,
 
-    LParen, // Separators
-    RParen,
-    LBrace,
-    RBrace,
-    LBracket,
-    RBracket,
-
-    
-    Bool, // primitive types
+    // types
+    Bool,
     Char,
     Str,
     Void,
@@ -84,7 +75,23 @@ pub enum TokenKind
     F32,
     F64,
 
-    Plus, // Operators
+    // punctuation
+    LParen,
+    RParen,
+    LBrace,
+    RBrace,
+    LBracket,
+    RBracket,
+    Comma,
+    Semicolon,
+    Dot,
+    Colon,
+    At,
+    Hash,
+    Bang,
+
+    // operators
+    Plus,
     Minus,
     Star,
     Slash,
@@ -97,8 +104,8 @@ pub enum TokenKind
     Equal,
     AmpAmp,
     PipePipe,
-    EqualEqual, // could be == or `is`
-    NotEqual,   // could be != or `not`
+    EqualEqual,
+    NotEqual,
     LessEqual,
     GreaterEqual,
     Shl,
@@ -114,8 +121,9 @@ pub enum TokenKind
     ShlEqual,
     ShrEqual,
     Question,
-    // QuestionQuestion,
-    QuestionDot
+    QuestionQuestion,
+    QuestionDot,
+    FatArrow,
 }
 
 pub struct Position {
@@ -133,8 +141,3 @@ pub struct Token {
     TokenKind kind;
     Span span;
 }
-
-pub bool matchWord(str& s, str& w) {
-    return s.equals(w); // uses faster algorithm, and is word compare plus rep instruction on x86, pus is inlined
-}
-

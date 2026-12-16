@@ -30,7 +30,7 @@ Cax is:
 Not in v0:
 
 - Hot reload.
-- User-defined generic types and traits.
+- User-defined `generic` types and traits.
 - Classes, reference cycles, and a cycle collector.
 - Threads and `shared` data.
 - User-visible raw pointers.
@@ -436,7 +436,9 @@ Rules:
   The default is `"update"`. Systems within a stage run in declaration order.
 - The engine calls exported entry functions by name from the compiled module.
   `fn onLoad()` is the load hook; it takes no parameters and returns `void`.
-  Other engine-called entry functions are defined by the engine ABI.
+  Other engine-called entry functions are defined by the engine ABI. Mu
+  recognizes optional hooks `fn onUpdate(dt: f32)`, `fn onEvent()`, and
+  `fn onUnload()`; each may be absent and none requires an attribute.
 
 ### 5.6 Module globals
 

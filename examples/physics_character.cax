@@ -1,0 +1,55 @@
+import engine.math.{Vec3, vec3};
+import engine.physics;
+
+@component
+struct Character {
+    speed: f32 = 6.0,
+    jump_speed: f32 = 5.0,
+}
+
+@component
+struct Grounded {
+    value: bool = false,
+}
+
+var player: Entity? = null;
+
+fn onLoad() {
+    let e = world.spawn();
+    e.set(Character { });
+    e.set(Grounded { });
+    player = e;
+    log.info("player spawned");
+}
+
+fn onUpdate(dt: f32) {
+    let e = player ?? return;
+    let c = e.get(Character) ?? return;
+    var move = Vec3 { };
+    if (input.down("move_forward")) { move.z = move.z + 1.0; };
+    if (input.down("move_backward")) { move.z = move.z - 1.0; };
+    if (input.down("move_left")) { move.x = move.x - 1.0; };
+    if (input.down("move_right")) { move.x = move.x + 1.0; };
+
+    var velocity = Vec3 { };
+    velocity.x = move.x * c.speed;
+    velocity.z = move.z * c.speed;
+    physics.character_move(e, velocity, dt);
+
+    if (input.pressed("jump")) {
+        physics.character_jump(e, c.jump_speed);
+    };
+}
+
+@system(stage = "post_update")
+fn probe_ground() {
+    let e = player ?? return;
+    let pos = physics.character_position(e) ?? return;
+    let hit = physics.raycast(pos, vec3(0.0, -1.0, 0.0), 2.0);
+    if (hit != null) {
+        e.set(Grounded { value: true });
+        log.info("ground at {hit.point.y}");
+    } else {
+        e.set(Grounded { value: false });
+    };
+}

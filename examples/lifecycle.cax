@@ -1,0 +1,42 @@
+import engine.math.{Vec3};
+
+@component
+struct Drift {
+    velocity: Vec3 = Vec3 { x: 0.0, y: 0.0, z: 1.0 },
+}
+
+var elapsed: f32 = 0.0;
+
+fn onLoad() {
+    let e = world.spawn();
+    e.set(Drift { });
+    log.info("lifecycle loaded");
+}
+
+fn onUpdate(dt: f32) {
+    elapsed = elapsed + dt;
+    if (input.pressed("quit")) {
+        game.quit();
+    };
+}
+
+fn onEvent() {
+    log.info("script event received");
+}
+
+fn onUnload() {
+    log.info("script stopped after {elapsed} seconds");
+}
+
+@system(stage = "post_update")
+fn report_changes() {
+    let changed = query(Drift).changed_since(frame.last).count();
+    if (changed > 0) {
+        log.info("changed drifters: {changed}");
+    };
+}
+
+@handler("inventory_toggle")
+fn on_inventory_toggle() {
+    log.info("inventory toggled");
+}

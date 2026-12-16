@@ -1,0 +1,32 @@
+import engine.cvars;
+import engine.events;
+
+var mouse_sensitivity: f32 = 0.002;
+var look_x: f32 = 0.0;
+var show_debug: bool = false;
+
+fn onLoad() {
+    mouse_sensitivity = cvars.get_float("input.mouseSensitivity") ?? mouse_sensitivity;
+    show_debug = cvars.get_bool("debug.enabled") ?? show_debug;
+    events.emit("game_loaded", 0);
+}
+
+@handler("debug_toggle")
+fn on_debug_toggle() {
+    show_debug = !show_debug;
+    cvars.set_bool("debug.enabled", show_debug);
+    events.emit("debug_changed", 0);
+}
+
+fn onUpdate(dt: f32) {
+    look_x = look_x + f32(input.mouse_dx()) * mouse_sensitivity;
+    if (show_debug && look_x != 0.0) {
+        log.info("look x = {look_x}");
+    };
+}
+
+fn onEvent() {
+    if (show_debug) {
+        log.info("event received");
+    };
+}

@@ -1,0 +1,22 @@
+use common::token { Token, TokenKind };
+
+pub struct Lexer {
+    str file;
+    usize pos;
+    u32 col;
+    u32 line;
+
+    bool atEnd() { return self.pos >= self.file.len; }
+
+    bool isIdentStart(u8 c) {
+        return true;
+    }
+
+    TokenKind KeywordKind(str name) {
+        return TokenKind::For;
+    }
+
+    u8 peek() {
+        return 0;
+    }
+}

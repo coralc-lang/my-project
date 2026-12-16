@@ -1,0 +1,38 @@
+struct MoveInput {
+    forward: f32 = 0.0,
+    strafe: f32 = 0.0,
+    jump: bool = false,
+}
+
+var fire_time: f32 = 0.0;
+
+fn onLoad() {
+    input.bind_key("move_forward", "w");
+    input.bind_key("move_backward", "s");
+    input.bind_key("move_left", "a");
+    input.bind_key("move_right", "d");
+    input.bind_key("jump", "space");
+    input.bind_mouse("fire", "left");
+}
+
+fn sample_move() MoveInput {
+    return MoveInput {
+        forward: input.axis("move_forward", "move_backward"),
+        strafe: input.axis("move_right", "move_left"),
+        jump: input.pressed("jump"),
+    };
+}
+
+fn onUpdate(dt: f32) {
+    let move = sample_move();
+    if (move.jump) {
+        log.info("jump");
+    };
+    if (move.forward != 0.0 || move.strafe != 0.0) {
+        log.info("move {move.forward}, {move.strafe}");
+    };
+    if (input.down("fire")) {
+        fire_time = fire_time + dt;
+        log.info("firing for {fire_time}s");
+    };
+}

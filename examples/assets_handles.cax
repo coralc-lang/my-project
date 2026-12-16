@@ -1,0 +1,25 @@
+import engine.math.{Vec3};
+
+@component
+struct Sprite {
+    texture: Texture,
+    tint: Vec3 = Vec3 { x: 1.0, y: 1.0, z: 1.0 },
+}
+
+fn load_texture(path: str) Texture? {
+    return assets.load(path) catch |err| {
+        log.error("missing texture {path}: {err.message}");
+        null
+    };
+}
+
+fn onLoad() {
+    let texture = load_texture("textures/player.png") ?? return;
+    let e = world.spawn();
+    e.set(Sprite { texture: texture });
+    log.info("sprite asset ready");
+}
+
+fn onUnload() {
+    log.info("sprite assets released");
+}

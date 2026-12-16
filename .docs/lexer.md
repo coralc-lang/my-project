@@ -164,7 +164,7 @@ These are lexed as `Reserved` with their original text:
 
 ```text
 async await class const consume dyn extend extern move
-share shared trait type use variant
+share shared trait type
 ```
 
 `const` and `extern` are accepted by the parser only inside `#![raw]` files.

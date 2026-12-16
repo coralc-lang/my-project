@@ -1,21 +1,17 @@
-import std::ios::print;
-// use lexer::base { Lexer };
-
-pub T cast<T, A>(A val) {
-    return (T)A;
-}
+import std::ios::println;
+import std::string::String;
+use lexer::base { Lexer };
 
 pub void main()
 {
-    i32 a = 1024;
-    var b = cast<u32, i32>(a);
-
-    print("{}", b);
-//     str[] s = { "as", "fn", "if", "in", "i8", "u8" };
-// 
-//     for (usize i = 0; i < 6; i++) {
-//         print("\n{{ \n  {}:  {}\n}}\n\n", s[i], *((u16*)s[i].ptr));
-//     }
-//     print("Hello, World! {}\n", classify("as"));
+    str s = "4343";
+    str& a = s;
+    // str& s = "";
+    // String a = String::new() + "hello";
+    // assert(false);
+    // void *p = (void*)0;
+    // i32[3] c = { 4, 4, 4 };
+    // c[5] = 4;// this is not checked, and the compiler legit allows it.
+    println("hello {}", a); // the index here is checked, but the one above is not.
 }
 

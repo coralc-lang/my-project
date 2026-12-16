@@ -1,3 +1,0 @@
-mod lexer = use lexer;
-mod common = use common;
-mod main = use main;

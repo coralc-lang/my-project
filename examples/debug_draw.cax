@@ -1,0 +1,22 @@
+import engine.math.{Vec3, vec3, vec4};
+import engine.render;
+
+@component
+struct Marker {
+    position: Vec3 = Vec3 { },
+}
+
+fn onLoad() {
+    let e = world.spawn();
+    e.set(Marker { });
+}
+
+@system(stage = "render")
+fn draw_markers() {
+    render.debug_grid(vec3(0.0, 0.0, 0.0), 20.0, 1.0, vec4(0.2, 0.2, 0.2, 1.0));
+    for (e, marker) in query(Marker) {
+        render.debug_axes(marker.position, 1.0);
+        let tip = marker.position + vec3(0.0, 1.0, 0.0);
+        render.debug_line(marker.position, tip, vec4(1.0, 0.0, 0.0, 1.0));
+    }
+}
