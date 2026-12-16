@@ -286,6 +286,12 @@ ClosureExpr {
 ClosureParam { name: Ident, ty: ?Type, span: Span }
 enum ClosureBody { Expr(Expr), Block(Block) }
 
+StringLit { parts: [StringPart], span: Span }
+enum StringPart {
+    Text { text: str, span: Span }, // decoded; no escapes or {{ }} remain
+    Expr { expr: Expr, span: Span }, // span of the expression, not the braces
+}
+
 FieldInit { name: Ident, value: Expr, span: Span }
 
 enum UnaryOp { Not, Neg, Pos, TryOp, AddrOf, Deref } // AddrOf/Deref raw only
@@ -320,6 +326,10 @@ enum Pattern {
 - `Param` with `name == self` has no type and is only the first parameter of a
   struct method.
 - `Else` is only valid as the last `switch` arm.
+- `StringPart::Text` is decoded: escapes and doubled braces are gone.
+  `StringPart::Expr` contains the parsed expression and retains its span.
+- Interpolation is only valid in ordinary expression string literals. Import
+  paths and attribute string arguments must be plain strings.
 - `FileAttr` is only present at the start of the program.
 - `ExternFnDecl` only exists in raw mode.
 - `RawPtr` types and `AddrOf`/`Deref` only exist in raw mode.
@@ -566,6 +576,9 @@ statement.
 | `parse_call_args() [Expr]` | `(a, b, c)` |
 | `parse_struct_literal(path) Expr` | `Foo { field: value }` |
 | `parse_array_literal() Expr` | `[a, b, c]` |
+| `parse_string_literal() StringLit` | `"a {x} b"` token stream |
+| `parse_string_parts() [StringPart]` | Decode text and parse interpolation expressions |
+| `decode_string_text(span) str` | Decode escapes and doubled braces in a text span |
 | `parse_closure() Expr` | `|x| ...`, `|| ...` |
 | `parse_if_expr() Expr` | `if (...) ... else ...` |
 | `parse_switch_expr() Expr` | `switch expr { arms }` |
@@ -689,7 +702,8 @@ return (err, handler)
 
 `parse_prefix` dispatches on the current token:
 
-- literals: int, float, char, string, `true`, `false`, `null`,
+- literals: int, float, char, `StringStart` (via `parse_string_literal`),
+  `true`, `false`, `null`,
 - `(`: grouped expression; parse full expression, expect `)`; this clears
   `no_struct_literal` inside the group,
 - `[`: array literal,
@@ -827,7 +841,80 @@ parse_closure_param:
   bitwise OR.
 - Captures are implied by name resolution, not by parser syntax.
 
-### 5.10 Optionals and errors
+### 5.10 String literals and interpolation
+
+The lexer already split the string into `StringStart`, `StringText`,
+`InterpStart`, expression tokens, `InterpEnd`, and `StringEnd`. The parser does
+not re-lex. It decodes text spans and recursively parses interpolation
+expressions.
+
+```text
+parse_string_literal:
+    m = start()
+    expect StringStart
+    parts = []
+
+    while not at(StringEnd) and not at_eof():
+        if at(StringText):
+            tok = bump()
+            text = decode_string_text(tok.span)
+            if text is not empty:
+                parts.push(Text(text, tok.span))
+        else if at(InterpStart):
+            interp_start = bump()
+            if at(InterpEnd):
+                error(interp_start.span, "empty interpolation")
+                bump()
+                continue
+            expr = parse_expr()
+            expect(InterpEnd)
+            parts.push(Expr(expr, expr.span))
+        else:
+            error_here("expected string text or interpolation")
+            bump()                              // guarantee progress
+
+    expect StringEnd
+    return StringLit(parts, finish_span(m))
+```
+
+`decode_string_text(span)` reads the raw source slice and returns cooked text:
+
+- `{{` → `{`, `}}` → `}`.
+- `\n`, `\r`, `\t`, `\\`, `\"`, `\'`, `\0`, `\{`, `\}`, and `\u{...}` are
+  decoded. For example, `"{{x}} \{y\}"` decodes to `{x} {y}`.
+- Bytes that are not part of an escape are copied through. UTF-8 source text
+  is never split.
+- The lexer has already reported invalid escapes. The decoder is still
+  defensive: an unexpected trailing `\` is copied literally after the lexer
+  diagnostic.
+
+Details:
+
+- An empty string is `StringLit { parts: [] }`.
+- A plain string may be one `Text` part; do not create an expression part for
+  it.
+- Adjacent `Text` parts may be merged as an optimisation.
+- A text span can be empty between `InterpStart`/`InterpEnd`; do not emit empty
+  `Text` parts.
+- The expression inside interpolation is parsed by the ordinary `parse_expr`.
+  A nested string is just another prefix form, so `"a { "b" }"` works without
+  special parser support.
+- The lexer owns brace balancing. The parser never counts braces inside an
+  interpolation; a block or struct literal has already been closed by the time
+  `InterpEnd` is emitted.
+- `parse_expr` must stop at `InterpEnd`; it is not an infix, postfix, or
+  primary token.
+- If `parse_expr` reports an error, still try to consume `InterpEnd` so the
+  rest of the string can parse. If it is missing, synchronise on `InterpEnd` or
+  `StringEnd`.
+- `StringPart::Expr.span` is the expression span, not the surrounding braces.
+  `StringLit.span` covers both quotes.
+- Import paths and attribute string arguments are parsed with a plain-string
+  path. If `InterpStart` appears there, report
+  `interpolation is not allowed in import paths` or
+  `interpolation is not allowed in attribute arguments` as appropriate.
+
+### 5.11 Optionals and errors
 
 - `T?` is parsed by the type parser, not the expression parser.
 - `x?.field` is postfix `QuestionDot` followed by an identifier, optionally
@@ -837,7 +924,7 @@ parse_closure_param:
 - `expr catch |err| handler` is postfix `catch`.
 - There is no postfix `?` operator.
 
-### 5.11 Raw mode
+### 5.12 Raw mode
 
 The file attribute is parsed before anything else:
 
@@ -952,9 +1039,51 @@ Let {
         Call(parse_age, [s]),
         "err",
         Block {
-            stmts: [Expr(Call(log.error, [String(...)]))],
+            stmts: [Expr(Call(log.error, [StringLit(...)]))],
             tail: null,
         })
+}
+```
+
+The interpolated argument is a `StringLit` with one `Expr` part whose
+expression is `Field(Ident("err"), "message")`. It is not a format string.
+
+### 6.5 String interpolation
+
+```cax
+let msg = "hp: {hp}/{max}";
+```
+
+```text
+Let {
+    name: "msg",
+    init: StringLit {
+        parts: [
+            Text("hp: "),
+            Expr(Ident("hp")),
+            Text("/"),
+            Expr(Ident("max")),
+        ],
+        span: "...",
+    },
+}
+```
+
+A nested string in an interpolation is parsed by the ordinary prefix path:
+
+```cax
+let msg = "{if (ok) { "yes" } else { "no" }}";
+```
+
+```text
+StringLit {
+    parts: [
+        Expr(If {
+            cond: Ident("ok"),
+            then_branch: Block { tail: StringLit([Text("yes")]) },
+            else_branch: Block { tail: StringLit([Text("no")]) },
+        }),
+    ],
 }
 ```
 
@@ -1015,6 +1144,19 @@ fn f() {
 - Return the block with an `Error` statement or a synthetic close.
 - Do not swallow the whole file.
 
+### 8.4 Unclosed interpolation
+
+```cax
+log.info("hp: {hp");
+```
+
+- The lexer reports the unterminated interpolation at EOF and synthesises
+  `InterpEnd` and `StringEnd`.
+- The parser parses `hp`, consumes the synthetic `InterpEnd`, and builds the
+  `StringLit`.
+- The user sees the lexical "unclosed interpolation" diagnostic, not a cascade
+  of "expected `}`" errors.
+
 ---
 
 ## 9. Testing the parser
@@ -1029,7 +1171,9 @@ Minimum test suite:
 4. **Struct literal ambiguity.** `switch x {}`, `for x in xs {}`, and
    `if (Vec3 { ... }) {}`.
 5. **Closures vs operators.** `|x| x | y`, `a || b`, `|| { 1 }`.
-6. **String interpolation segments.** Text/expression alternation.
+6. **String interpolation.** Text/expression alternation, empty interpolation,
+   doubled braces, escapes, nested string literals, nested interpolation, and
+   synthetic closing tokens after a lexical error.
 7. **Optionals/errors.** `a?.b ?? c`, `try f()`, `f() catch |e| g()`.
 8. **Patterns.** Nested enum patterns and `else` last; tuple patterns are only for `for` bindings.
 9. **Raw mode.** `#![raw]`, `*T`, `extern fn`, `as`, unary `&`/`*`.

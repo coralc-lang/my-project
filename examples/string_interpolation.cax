@@ -2,14 +2,17 @@ fn status_text() str? {
     return null;
 }
 
-@startup
-fn demo_text() {
+fn onLoad() {
     let name = "Hero";
     let hp: f32 = 42.0;
     let max: f32 = 100.0;
+    let ok = true;
+    let mark = '!';
     let status = status_text() ?? "unknown";
 
     log.info("{name}: {hp}/{max} ({hp * 100.0 / max}%)");
-    log.info("status: {status}");
-    log.info("literal braces: {{ok}}");
+    log.info("status: {status}, ok: {ok}, mark: {mark}");
+    log.info("{if (hp > 0.0) { "alive" } else { "dead" }}");
+    log.info("phase: {switch hp { 0.0 => "down", else => "up" }}");
+    log.info("literal braces: {{ok}} and escaped: \{ok\}");
 }

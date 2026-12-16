@@ -7,11 +7,15 @@ added alongside the implementation.
 ## Planned suites
 
 - **Lexer:** tokens, spans, semicolon tokens, newline-as-whitespace, comments,
-  string interpolation modes, raw file attribute, error recovery, UTF-8.
+  string interpolation modes, nested strings/interpolations, doubled braces and
+  escapes, lone `}` errors, unterminated interpolation recovery, raw file
+  attribute, UTF-8.
 - **Parser:** declarations, attributes, imports, expression precedence,
-  closures, `switch`, query/for patterns, diagnostics and recovery.
+  closures, `switch`, query/for patterns, interpolation AST segments,
+  empty/malformed interpolation, diagnostics and recovery.
 - **Types and semantics:** name resolution, mutability, optional narrowing,
-  errors, switch exhaustiveness, if/switch expression typing, method receiver inference.
+  errors, switch exhaustiveness, if/switch expression typing, interpolation
+  displayability and lowering, method receiver inference.
 - **ECS:** component layout restrictions, query type checking, nested query
   rejection, structural command ordering, change tracking, dead entities.
 - **Coroutines:** yield inference, `start`/`yield`/`wait`, child completion,

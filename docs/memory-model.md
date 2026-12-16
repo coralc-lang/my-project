@@ -98,13 +98,14 @@ Cax has three allocation contexts: static storage, the coroutine arena, and the 
 
 | Context | Created | Freed | Typical use |
 |---|---|---|---|
-| Static | compile time | process exit | string literals, module metadata |
+| Static | compile time | process exit | plain string literals, module metadata |
 | Coroutine arena | `start` | coroutine completion/trap | locals live across `yield` |
 | Engine heap | on demand | last managed reference | module globals, escaped values |
 
 ### 3.1 Static storage
 
-- String literals are interned.
+- String literals with no interpolation are interned. Interpolated literals are
+  built into managed storage at runtime.
 - Component/system metadata is static.
 - Static managed values have a sentinel refcount and are never freed by script
   code.
@@ -159,8 +160,10 @@ The exact layout is an implementation detail, but the runtime must be able to:
 ### 4.1 Strings
 
 - `str` is immutable.
-- Literals use static interned storage.
-- Concatenation and interpolation produce a new string.
+- Literals with no interpolation use static interned storage.
+- Interpolated literals produce one managed string through a builder, allocated
+  in the current context (heap or coroutine arena). Text parts do not allocate.
+- Concatenation produces a new string.
 - There is no in-place string mutation, so `str` never needs detach.
 - A `str` value may be a shared handle; copying is cheap.
 - Byte indexing is bounds-checked.
@@ -260,7 +263,7 @@ checking, ECS validation, and coroutine lowering.
 ### 6.1 Inputs
 
 - HIR with resolved types and call graph.
-- Function kind: normal, system, startup, handler, coroutine, raw.
+- Function kind: normal, system, handler, onLoad entry, coroutine, raw.
 - Scope structure: blocks, loops, `yield` points.
 - Escape facts from assignments, returns, calls, captures, and `start`.
 - Query/ECS operations that copy or store components.
@@ -312,7 +315,7 @@ always safe: if analysis is unsure, allocate on the heap.
 ### 6.4 Placement rules
 
 1. Inline values never allocate.
-2. String literals are static.
+2. Plain string literals are static; interpolated literals are managed values.
 3. A managed value created in a yielding function and live across `yield`
    belongs to the coroutine arena.
 4. A managed value that escapes goes to the heap. The compiler copies it out of
@@ -451,7 +454,7 @@ Normal modules see only `load_texture`, never `*const u8` or `*mut Texture`.
   types.
 - `pub extern fn` declarations may use raw pointers; they are C ABI entry
   points, not normal Cax-callable functions.
-- Raw types cannot appear in component fields, system signatures, startup
+- Raw types cannot appear in component fields, system signatures, onLoad
   signatures, or handler signatures.
 - A safe wrapper may construct an opaque engine handle from raw data only
   through an engine API that validates ownership.
@@ -508,13 +511,13 @@ what the runtime must provide; it is not a stable C ABI yet.
 - Archetype/migration support for add/remove.
 - Change tick per component.
 
-### 8.2 Systems and startup
+### 8.2 Systems and engine entry
 
 - System registration: name, stage, enabled, function pointer.
-- Startup registration: name, function pointer, order.
+- Engine entry (`onLoad`) export: name, function pointer, order.
 - Handler registration: event name, function pointer.
 - Module init order and registration order are deterministic.
-- A system call boundary catches traps and reports them.
+- A system or engine-entry call boundary catches traps and reports them.
 
 ### 8.3 Queries
 
@@ -535,7 +538,9 @@ what the runtime must provide; it is not a stable C ABI yet.
 
 ### 8.5 Strings and memory
 
-- Interned literal table.
+- Interned literal table for strings with no interpolation.
+- String-builder support for interpolated literals; the final result is one
+  managed allocation in the current context.
 - COW string/array helpers with refcounts.
 - Allocation context hooks (static, coroutine, heap).
 - Bounds-checked indexing helpers.

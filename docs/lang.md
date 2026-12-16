@@ -170,12 +170,14 @@ Types and functions from these modules use their public names, e.g.
 
 `str` is an immutable UTF-8 string value.
 
-- String literals are interned at compile time.
+- String literals with no interpolation are interned at compile time.
+  Interpolated literals are built at runtime and produce managed strings.
 - Runtime strings are copy-on-write with small-string optimisation.
 - `+` concatenates two strings.
 - Strings compare by value with `==`, `!=`, `<`, `<=`, `>`, `>=`.
-- Indexing returns a byte (`u8`): `s[i]`. Code-point iteration is provided by
-  `s.chars()`. Unicode-aware indexing is intentionally not the default.
+- Indexing returns a byte (`u8`): `s[i]`. Unicode-aware indexing is
+  intentionally not the default. A future revision may add `s.chars()` for
+  code-point iteration; it must not silently change `s[i]`.
 
 ### 3.3 Arrays
 
@@ -404,7 +406,6 @@ Attributes are compiler-engine metadata. Unknown attributes are errors.
 |---|---|---|---|
 | `@component` | struct | none | Register as an ECS component |
 | `@system` | function | `stage`, `enabled` | Register as an engine system |
-| `@startup` | function | none | Run once at script load |
 | `@handler("event")` | function | event name | Run when an engine event fires |
 
 ```cax
@@ -414,8 +415,7 @@ struct Health { current: f32 = 100.0 }
 @system(stage = "post_update", enabled = true)
 fn apply_burn() { ... }
 
-@startup
-fn boot() { ... }
+fn onLoad() { ... }
 
 @handler("inventory_toggle")
 fn on_toggle() { ... }
@@ -427,16 +427,16 @@ Rules:
   types in v0: primitives, enums, plain structs, fixed arrays (`T[N]`),
   optionals of those, `Entity`, and engine handles. Strings, dynamic arrays
   (`T[]`), closures, and function values are not allowed in components in v0.
-- `@component` may not be combined with `@system`, `@startup`, or `@handler`.
+- `@component` may not be combined with `@system` or `@handler`.
 - `@system` functions take **no user parameters** in v0. Read data from
   queries, resources, or module globals.
-- `@startup` functions take no parameters and return `void`.
 - `@handler` functions take no parameters in v0. Event payload access is
   engine-defined.
 - System stages in v0: `"pre_update"`, `"update"`, `"post_update"`, `"render"`.
   The default is `"update"`. Systems within a stage run in declaration order.
-- There are no magic function names. `onLoad`, `on_load`, and similar names
-  have no special meaning; use `@startup`.
+- The engine calls exported entry functions by name from the compiled module.
+  `fn onLoad()` is the load hook; it takes no parameters and returns `void`.
+  Other engine-called entry functions are defined by the engine ABI.
 
 ### 5.6 Module globals
 
@@ -446,7 +446,7 @@ var session_time: f32 = 0.0;
 ```
 
 - Module `let`/`var` initializers run once, after imported modules are
-  initialized, before `@startup`.
+  initialized, before `onLoad`.
 - Module globals are not re-initialized on script reload; hot reload is not a
   v0 feature.
 - Initialization order between independent modules is unspecified. Do not rely
@@ -607,20 +607,57 @@ wraps in release builds unless the engine is configured otherwise.
 
 ### 6.8 String interpolation
 
-String literals interpolate with `{expr}`:
+A string literal may interpolate any expression with `{expr}`:
 
 ```cax
+let name = "Hero";
+let hp: f32 = 42.0;
+let max: f32 = 100.0;
 log.info("{name}: {hp}/{max} ({hp * 100.0 / max}%)");
 ```
 
-- `{{` and `}}` produce literal braces.
-- `\{` and `\}` are also accepted escapes.
-- Interpolated expressions are ordinary expressions. A string literal inside
-  an interpolation must escape its quotes: `"{if failed { \"?\" } else { \"!\" }}"`.
-- Supported interpolation types in v0: primitives, `str`, `char`, enums,
-  handles, and optionals. Struct values require an explicit `str` conversion.
-- Interpolation builds a `str`. There are no `{}` printf placeholders; `log`
-  functions take one interpolated string.
+Syntax:
+
+- `{{` and `}}` produce literal `{` and `}`. `\{` and `\}` are equivalent
+  escapes. A lone `}` in string text is an error; write `}}` or `\}`.
+- A single `{` starts an interpolation. `{}` is invalid; an interpolation must
+  contain an expression.
+- The contents of `{...}` are a full expression. Nested braces are balanced, so
+  struct literals, blocks, `if`, and `switch` are allowed inside.
+- A string literal inside an interpolation is an ordinary nested string
+  literal. The lexer's mode stack keeps it separate from the outer string, so
+  the inner quotes do not terminate the outer literal:
+
+```cax
+log.info("{if (hp > 0.0) { "alive" } else { "dead" }}");
+```
+
+- Backslash escapes are processed inside a string. Inside an interpolation
+  expression, normal Cax tokens apply; `\"` is not needed around a nested
+  string.
+- String text may not contain an unescaped line break. Interpolation
+  expressions may span lines because newlines are whitespace in normal mode.
+
+Formatting and types:
+
+- There are no format specifiers. `{0}` formats the integer expression `0`;
+  `{name}` formats the expression `name`. Width, precision, alignment,
+  positional arguments, and `expr:spec` are not in v0.
+- Each expression is evaluated once, left to right, and converted with the same
+  rules as `str(expr)`.
+- Displayable types: `bool`, integers, floats, `char`, `str`, enums, engine
+  handles, and optionals of displayable types.
+- Not displayable: structs, arrays, closures, function values, `void`, and
+  `!T`. Use a method call, an explicit `str` conversion where one exists, or
+  `try`/`catch` to remove the error first.
+- User structs use an explicit method: `log.info("enemy: {enemy.describe()}")`.
+- `log.info`, `log.warn`, and `log.error` take one interpolated `str`; there is
+  no variadic format-call form.
+- Interpolation is compile-time lowered to text and `str(expr)` parts. It does
+  not parse a format string at runtime. A literal with no interpolations is
+  interned; a literal with interpolations produces one managed `str`.
+- Import paths and attribute string arguments MUST be plain literals; they
+  cannot contain interpolation.
 
 ### 6.9 Closures
 
@@ -728,7 +765,7 @@ fn load_texture(path: str) Texture? {
 - `Error` is an opaque value with a public `message: str`.
 - There is no postfix `?` operator; `try` is a prefix operator, which avoids
   ambiguity with `T?`.
-- An uncaught error traps the current system, startup function, or coroutine.
+- An uncaught error traps the current system, engine entry function, or coroutine.
   The engine reports it and frees coroutine state. Uncaught errors do not
   unwind across the whole script by default.
 
@@ -937,8 +974,8 @@ while (e.is_alive()) {
 ## 11. Strings, formatting, and conversion
 
 - `str` is immutable. Build strings with interpolation or `+`.
-- Interpolation is compile-time lowered to a string builder; no format
-  placeholders.
+- Interpolation is compile-time lowered to text plus `str(expr)` conversions and
+  a string builder. No format string is parsed at runtime.
 - `log.info`, `log.warn`, `log.error` take one `str`.
 - Engine-provided conversions:
   - `to_int(s) !i32`
@@ -946,6 +983,27 @@ while (e.is_alive()) {
   - `str(x)` for primitives, enums, handles, and optionals.
 - User structs are not interpolated implicitly. Provide a method and call it:
   `log.info("enemy: {enemy.describe()}")`.
+
+`str(expr)` and interpolation use the same display rules:
+
+| Type | Display form |
+|---|---|
+| `bool` | `true` or `false` |
+| integers | decimal, with `-` for negative values |
+| floats | shortest decimal that round-trips to the same value; `NaN`, `inf`, `-inf` |
+| `char` | the character itself, without quotes; control characters use escapes (`\n`, `\t`, ...) |
+| `str` | unchanged |
+| enum unit variant | the variant name, e.g. `Red` |
+| enum payload variant | `Variant(a, b)` with each payload formatted recursively |
+| engine handle | engine-defined stable text, e.g. an entity or asset id |
+| `T?` | `null` or the contained value formatted recursively |
+| structs, arrays, closures, functions | not displayable |
+| `void`, `!T` | not displayable; use `try`/`catch` first |
+
+Floats use round-trip formatting so that parsing the displayed text produces the
+same value. The exact spelling of handles is engine-defined but stable within an
+engine version. Enum payload formatting fails to type-check if any payload type
+is not displayable.
 
 ---
 
@@ -997,7 +1055,7 @@ These are specified as the v1 target in
 
 ### 12.5 Module initialization and reload
 
-- Module globals are initialized once, in import order, before `@startup`.
+- Module globals are initialized once, in import order, before `onLoad`.
 - Module `var`s are ordinary globals and are not re-initialized on reload.
 - Hot reload is not supported in v0. If it is added later, it will need an
   explicit re-initialization protocol.
@@ -1031,7 +1089,7 @@ at runtime. The compiler MUST emit metadata tables for:
 - `@component` types: name, field names, field types, field offsets, defaults,
   and attribute list.
 - `@system` functions: name, stage, enabled flag, function pointer.
-- `@startup` and `@handler` registrations.
+- Engine entry (`onLoad`) and `@handler` registrations.
 - Module globals and their types (for debugging and save metadata).
 
 The metadata format is implementation-defined but must be versioned. The
@@ -1082,16 +1140,16 @@ not by drifting examples.
 | Block values | Final expression without `;` is the value; a trailing `;` makes the block `void` |
 | Fields/variants | Comma-separated |
 | Conditional patterns | `switch` and `if`/`else` are expressions; no `match` |
-| String interpolation | `{expr}`; `{{`/`}}` escapes; no `#{...}` |
+| String interpolation | `{expr}` full expressions; nested strings; `{{`/`}}` and `\{`/`\}`; no format specifiers or `#{...}` |
 | Imports | `import`, dot paths, quoted local paths, `as`, `{...}` |
 | Functions | `fn f(params) Ret`; methods in type body |
 | Mutation | `let`/`var` + inferred mutating methods; no `inout` |
 | Arrays | `T[]` dynamic; `T[N]` fixed |
-| Strings | Immutable COW `str`; literals interned |
+| Strings | Immutable COW `str`; plain literals interned, interpolated literals managed |
 | Optionals | `T?`, `null`, `??`, `?.`, flow narrowing |
 | Errors | `!T`, prefix `try`, `catch |err|`, `error(str)` |
 | Systems | Zero user parameters; `stage`/`enabled` attributes |
-| Entry | `@startup`; no magic `onLoad` |
+| Entry | Engine-called exported functions; `onLoad` is the load hook |
 | ECS writes | Query refs immediate; structural commands deferred |
 | Coroutines | `yield`, `start`, `yield child()` |
 | Memory v0 | Values + COW managed values + heap/coroutine arenas |

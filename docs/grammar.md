@@ -79,7 +79,7 @@ yield wait(0.5);     // suspend
 ```
 
 Deliberately absent: `match`, `use`, `::`, `->`, `async`/`await`, `inout`,
-`onLoad` magic, `#{}` interpolation, `Array<T>`, classes, and user-visible raw
+`#{}` interpolation, `Array<T>`, classes, and user-visible raw
 pointers. Raw pointers exist only in `#![raw]` engine-binding files.
 
 ---
@@ -107,15 +107,26 @@ float_lit     = digit { digit | "_" } "." digit { digit | "_" } [ exponent ]
 exponent      = ("e" | "E") [ "+" | "-" ] digit { digit | "_" } ;
 
 char_lit      = "'" (char | escape) "'" ;
-string_lit    = '"' { string_char | escape | '{' expr '}' | "{{" | "}}" } '"' ;
+string_lit    = '"' { string_char | escape | interpolation | "{{" | "}}" } '"' ;
+interpolation = "{" expr "}" ;
 escape        = "\" ( "n" | "r" | "t" | "\\" | "\"" | "'" | "{" | "}" | "0"
                     | "u{" hex_digit { hex_digit } "}" ) ;
 ```
 
 Notes:
 
-- The `expr` inside a string is a full expression, tokenised by the lexer in
-  interpolation mode. Nested braces are balanced.
+- The `expr` inside an interpolation is a full expression, tokenised by the
+  lexer in interpolation mode. Nested braces are balanced, so struct literals,
+  blocks, `if`, and `switch` are legal inside.
+- A nested string literal inside interpolation is written normally; the lexer
+  mode stack keeps it distinct from the outer string.
+- String text cannot contain a raw line break. Interpolation expressions may
+  span lines because newlines are whitespace in normal mode.
+- `{{`/`}}` and `\{`/`\}` produce literal braces. A lone `}` in string text is
+  a lexical error. `{}` is a parse error.
+- Interpolation has no format specifiers: `{0}` is the integer expression `0`,
+  and `expr:spec` is not part of the grammar.
+- Interpolation is not allowed in import paths or attribute string arguments.
 - A block comment may contain newlines; comments emit no tokens.
 - Newlines are whitespace everywhere, including inside `(...)`, `[...]`, and
   `{...}`. The parser never treats a line break as a separator.
@@ -498,8 +509,7 @@ fn heal_players() {
     }
 }
 
-@startup
-fn boot() {
+fn onLoad() {
     let e = world.spawn();
     e.set(Transform { position: START });
     e.set(Health { current: 100.0, max: 100.0 });
@@ -516,7 +526,8 @@ Derivation sketch:
 - `for (e, pos, hp, player) in query(...)` destructures a query row.
 - `.without(Dead)` is a method call on the query value.
 - `hp.heal(1.0)` is a mutating method on a query binding.
-- `@startup fn boot()` is the only entry point convention.
+- `fn onLoad()` is the engine load hook, called by name from the compiled module.
+  Other engine entry functions are engine-defined.
 
 ---
 
@@ -525,14 +536,14 @@ Derivation sketch:
 | Old | v0 |
 |---|---|
 | `.gs` / `.mu` examples | `.cax` only |
-| Semicolon-heavy blocks | Semicolons required; newlines are whitespace |
+| Newline-separated statements | Semicolons required; newlines are whitespace |
 | `match` and `switch` mixed | `switch` only |
 | `#{expr}` interpolation | `{expr}` interpolation |
 | `[T]` fixed + `Array<T>` | `T[]` dynamic + `T[N]` fixed |
 | `import` and `use` mixed | `import` only |
 | `::` paths in some samples | `.` paths |
 | `inout` receiver history | `self` + inferred mutability |
-| `onLoad` magic | `@startup` |
+| No DLL entry convention | Engine calls exported entry functions such as `onLoad` |
 | Bare `info(...)` | `log.info(...)` |
 | Undefined `@system` parameters | Zero-argument systems |
 | Implicit classes/shared | Deferred to v1 |

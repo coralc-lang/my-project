@@ -23,64 +23,68 @@ pub str HostArch() {
 
 pub enum TokenKind
 {
-    Eof,
+    Eof, // Misc
     Unknown,
     Ident,
     Int,
     Float,
     Str,
     CharLit,
-    Manifest,
+    Reserved,
 
-    As,
-    Async,
-    Await,
+    As,  // Keywords
     Break,
-    Const,
+    Catch,
     Continue,
-    Dyn,
     Else,
-    Extend,
-    Extern,
+    Enum,
     False,
     Fn,
     For,
     If,
+    Import,
     In,
     Let,
+    Loop,
+    Null,
     Pub,
     Return,
     Self,
+    Start,
     Struct,
     Switch,
-    Trait,
     True,
-    Type,
-    Use,
+    Try,
     Var,
-    Variant,
     While,
+    Yield,
 
-    LParen,
+    LParen, // Separators
     RParen,
     LBrace,
     RBrace,
     LBracket,
     RBracket,
-    Comma,
-    Semicolon,
-    Colon,
-    ColonColon,
-    Dot,
-    DotDot,
-    DotDotEq,
-    Ellipsis,
-    At,
-    Question,
-    Arrow,
-    FatArrow,
 
-    Plus,
+    
+    Bool, // primitive types
+    Char,
+    Str,
+    Void,
+    I8,
+    I16,
+    I32,
+    I64,
+    Isize,
+    U8,
+    U16,
+    U32,
+    U64,
+    Usize,
+    F32,
+    F64,
+
+    Plus, // Operators
     Minus,
     Star,
     Slash,
@@ -90,9 +94,15 @@ pub enum TokenKind
     Caret,
     Less,
     Greater,
-    Not,
     Equal,
-
+    AmpAmp,
+    PipePipe,
+    EqualEqual, // could be == or `is`
+    NotEqual,   // could be != or `not`
+    LessEqual,
+    GreaterEqual,
+    Shl,
+    Shr,
     PlusEqual,
     MinusEqual,
     StarEqual,
@@ -103,39 +113,25 @@ pub enum TokenKind
     CaretEqual,
     ShlEqual,
     ShrEqual,
-    EqualEqual,
-    NotEqual,
-    LessEqual,
-    GreaterEqual,
-    And,
-    Or,
-    Shl,
-    Shr,
-
-    TyI8,
-    TyI16,
-    TyI32,
-    TyI64,
-    TyIsize,
-    TyU8,
-    TyU16,
-    TyU32,
-    TyU64,
-    TyUsize,
-    TyF32,
-    TyF64,
-    TyBool,
-    TyChar,
-    TyString,
-    TyStr
+    Question,
+    // QuestionQuestion,
+    QuestionDot
 }
 
-pub struct Token
-{
+pub struct Position {
+    usize offset;
+    u32 line;
+    u32 col;
+}
+
+pub struct Span {
+    Position start;
+    Position end;
+}
+
+pub struct Token {
     TokenKind kind;
-    str text;
-    usize line;
-    usize col;
+    Span span;
 }
 
 pub bool matchWord(str& s, str& w) {

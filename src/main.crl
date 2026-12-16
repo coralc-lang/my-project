@@ -1,9 +1,21 @@
-import std::ios::println;
-use lexer;
+import std::ios::print;
+// use lexer::base { Lexer };
+
+pub T cast<T, A>(A val) {
+    return (T)A;
+}
 
 pub void main()
 {
-    str s = "helloe world";
-    
-    println("Hello, World! {}", s[-1]);
+    i32 a = 1024;
+    var b = cast<u32, i32>(a);
+
+    print("{}", b);
+//     str[] s = { "as", "fn", "if", "in", "i8", "u8" };
+// 
+//     for (usize i = 0; i < 6; i++) {
+//         print("\n{{ \n  {}:  {}\n}}\n\n", s[i], *((u16*)s[i].ptr));
+//     }
+//     print("Hello, World! {}\n", classify("as"));
 }
+

@@ -125,7 +125,8 @@ needs deterministic failure.
 
 `str` is an immutable, copy-on-write UTF-8 string.
 
-- String literals are interned for the life of the process.
+- Plain string literals are interned for the life of the process. Literals with
+  interpolation are built at runtime and produce a managed string.
 - `s.length` is a byte length.
 - `s[i]` is a byte as `u8`; it is bounds-checked.
 - Concatenation and interpolation allocate managed storage on the heap or in
@@ -136,6 +137,49 @@ needs deterministic failure.
 Byte indexing is intentional: UTF-8 code-point iteration is a library concern,
 not a primitive. A future revision may add `s.chars()`; it must not silently
 change `s[i]`.
+
+#### 2.2.1 Interpolation and display
+
+A `StringLit` with `Expr` parts is checked as follows:
+
+- Each interpolation expression is type-checked as an ordinary expression.
+- Its type must be displayable: `bool`, an integer type, a float type, `char`,
+  `str`, an enum with displayable payloads, an engine handle, or an optional of
+  a displayable type.
+- Structs, arrays, closures, function values, `void`, and `!T` are not
+  displayable. `!T` must be unwrapped with `try` or handled with `catch` first.
+- The display rules and exact spellings are in
+  [`lang.md`](lang.md#11-strings-formatting-and-conversion). `str(expr)` uses
+  the same rules, so interpolation and explicit conversion cannot drift.
+- An enum payload variant is displayable only when every payload type is
+  displayable. Unit variants display as their name.
+- An optional displays as `null` or its contained value.
+- A user struct needs an explicit method returning `str`, for example
+  `enemy.describe()`.
+
+Interpolation is lowered at compile time to a string builder fed by text parts
+and `str(expr)` calls:
+
+```text
+"hp: {hp}/{max}"
+→ builder.push("hp: "); builder.push(str(hp));
+  builder.push("/"); builder.push(str(max)); builder.finish()
+```
+
+Consequences:
+
+- There is no runtime format string and no runtime format parser.
+- `{0}` is the integer expression `0`; `expr:spec`, width, precision, and
+  alignment are not format syntax.
+- Expressions are evaluated once, left to right, before or during the builder
+  calls. Text parts are compile-time constants.
+- A literal with no `Expr` parts is interned. A literal with any `Expr` part
+  produces one managed `str` in the current allocation context.
+- A non-displayable type is a compile-time error at the expression span, not a
+  trap and not a runtime formatting error.
+
+Interpolation is forbidden in import paths and attribute string arguments;
+those are plain string literals.
 
 ### 2.3 Arrays
 
@@ -176,8 +220,8 @@ Narrowing rules are in §5.
   success type of `expr`; the handler must produce that type or diverge.
 - `Error` has a public `message: str`.
 - There is no postfix `?` operator.
-- An uncaught error traps the system, startup function, or coroutine boundary
-  that caused it.
+- An uncaught error traps the system, engine entry function, or coroutine
+  boundary that caused it.
 
 ### 2.6 Structs, enums, and handles
 
@@ -307,8 +351,9 @@ be called on anything, including temporaries.
 - `if`/`else` and `switch` are expressions. In statement position they end with
   `;`; as a block tail they omit `;`.
 - Recursive functions are allowed.
-- Functions may be `@system`, `@startup`, or `@handler`; those attributes add
-  restrictions described in §8.
+- Functions may be `@system` or `@handler`; those attributes add restrictions
+  described in §8. The engine calls exported entry functions by name, including
+  the `onLoad` load hook.
 
 ### 4.2 Structs
 
@@ -399,7 +444,7 @@ fn setup_player(s: str) {
 - A handler may diverge with `return`, `break`, `continue`, or `error(...)`.
 - `catch` does not catch traps. Traps are unrecoverable runtime failures.
 - `!void` means "may fail, produces nothing".
-- Systems, startup functions, and handlers must not let errors escape:
+- Systems, engine entry functions, and handlers must not let errors escape:
   either catch them or omit `!` from the signature. If an error does escape, the
   engine reports a trap and stops that boundary.
 - An error from a child coroutine traps the parent when the parent is waiting
@@ -456,7 +501,6 @@ Rules:
 |---|---|---|---|
 | `@component` | struct | none | Struct becomes an ECS component |
 | `@system` | function | `stage`, `enabled` | Zero parameters, `void` return |
-| `@startup` | function | none | Zero parameters, `void` return |
 | `@handler` | function | event name | Zero parameters, `void` return |
 
 - Unknown attributes are errors.
@@ -465,8 +509,7 @@ Rules:
 - `enabled` must be a bool literal.
 - The handler name must be a string literal.
 - Attribute arguments are metadata. They must be compile-time constants.
-- A system, startup function, or handler cannot be mutating a `self` because it
-  has no receiver.
+- A system or handler cannot be mutating a `self` because it has no receiver.
 
 ### 8.2 Components
 
@@ -485,7 +528,7 @@ Dynamic arrays are excluded because they have a managed handle and cannot be
 stored inline in an archetype. Fixed arrays are allowed because their layout is
 known at compile time.
 
-### 8.3 Systems and startup
+### 8.3 Systems and engine entry
 
 - Systems take no parameters in v0. Data enters through ECS queries and module
   globals.
@@ -493,10 +536,10 @@ known at compile time.
   errors and log or trap deliberately.
 - Systems execute in registration order within their stage.
 - Stage order is `pre_update`, `update`, `post_update`, `render`.
-- `@startup` functions execute once after module initialization and before the
-  first frame.
-- `@startup` and `@system` functions cannot contain `yield` and cannot be
-  inferred as yielding.
+- The engine calls `fn onLoad()` once after module initialization and before the
+  first frame. It takes no parameters and returns `void`.
+- `onLoad` and `@system` functions cannot contain `yield` and cannot be inferred
+  as yielding.
 - `@handler` payload typing is not defined in v0; handlers are zero-argument.
 - Registration order across modules follows module initialization order, then
   source order within a module.
@@ -635,7 +678,7 @@ function outside a `start`/`yield` context.
 - Calling a yielding function normally is an error; use `start` or `yield`.
 - `start f(args)` requires `f` to be yielding.
 - `yield f(args)` makes the caller yielding.
-- Systems, startup functions, and handlers cannot be yielding.
+- Systems, engine entry functions, and handlers cannot be yielding.
 - Closures cannot contain `yield` or `start` in v0.
 
 ### 10.2 State and lifetime
@@ -708,7 +751,8 @@ Evaluation is left-to-right and deterministic unless explicitly stated.
 - Method receiver, then arguments.
 - Array literal elements and struct literal fields are evaluated in source
   order.
-- Interpolation parts are evaluated left-to-right.
+- Interpolation expression parts are evaluated left-to-right and each is
+  converted once with `str`; text parts are compile-time constants.
 - `switch` evaluates its scrutinee once, then the selected arm.
 - `let`/`var` evaluates the initializer before binding the name.
 - Closures capture values when the closure expression is evaluated.
@@ -739,9 +783,9 @@ A trap is an unrecoverable runtime failure. It is not catchable with `catch`.
 | Dead entity `set`/`remove` | No-op plus debug warning |
 | Dead entity `get` | `null` |
 
-The engine catches traps at the system/startup/coroutine boundary, reports the
-module, function, and span, and keeps the engine running unless the failure is
-in critical startup code.
+The engine catches traps at the system/engine-entry/coroutine boundary, reports
+the module, function, and span, and keeps the engine running unless the failure
+is in critical engine initialization code.
 
 ---
 
@@ -763,6 +807,8 @@ At minimum, the compiler reports:
 - `try` outside an error-returning function,
 - non-exhaustive `switch`,
 - unreachable switch arm,
+- interpolation of a non-displayable type,
+- interpolation in an import path or attribute argument,
 - invalid attribute target/argument,
 - component layout violation,
 - duplicate/overlapping query component,
@@ -787,6 +833,8 @@ These were the biggest inconsistencies in the old chatbot design:
 | `.gs`, `.mu`, and `.cax` examples mixed | `.cax` only; old files archived |
 | `match` and `switch` both specified | `switch` only |
 | `#{expr}` and `{expr}` interpolation | `{expr}` only |
+| Interpolation as runtime printf-style formatting | compile-time lowering; no format specifiers |
+| Nested strings in interpolation escaping their quotes | direct nested strings via the lexer mode stack |
 | `[T]` fixed, `[T; N]` fixed, `Array<T>` mixed | `T[]` dynamic, `T[N]` fixed |
 | `str` described as both value and reference | immutable COW value |
 | `self` by reference but `let` mutation unclear | explicit place/mutability rules and receiver inference |
@@ -795,7 +843,6 @@ These were the biggest inconsistencies in the old chatbot design:
 | Structural changes during iteration undefined | FIFO command queue |
 | `class`/`shared`/GC mixed into v0 | deferred to v1; v0 is value+COW+arenas |
 | Implicit arena inference implied | Cut from v0; managed storage is heap/coroutine |
-| `onLoad` magic | `@startup` |
 | Undefined `@system` parameters | zero-parameter systems in v0 |
 | `@handler` payload typing undefined | zero-argument handlers in v0 |
 | Raw pointers leaking into user code | hidden `#![raw]` engine bindings only |

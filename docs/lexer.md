@@ -66,8 +66,9 @@ Span     { start: Position, end: Position }
 
 `offset` is a byte offset into the source. `line` is 1-based. `col` is a
 1-based byte column (or Unicode scalar column if you prefer; pick one and use
-it everywhere). For editor-quality diagnostics, also keep a `line_starts:
-[usize]` table and derive line/column from offsets.
+it everywhere). The lexer maintains `line`/`col` as it bumps bytes; tooling can
+build its own offset-to-line table later if it needs one. Do not keep both a
+cursor line/column and a `line_starts` table in the lexer.
 
 ---
 
@@ -95,7 +96,7 @@ part is that the parser and lexer agree.
 | `InterpEnd` | `}` closing an interpolation expression |
 
 String interpolation is tokenised as a small token stream, not as one opaque
-token. See §6.
+token. See §5.7.
 
 ### 2.2 Keywords
 
@@ -178,29 +179,42 @@ Lexer {
     src: str,
     file: FileId,
     pos: usize,          // current byte offset
-    line: u32,
-    col: u32,
-    line_starts: [usize],
-
-    mode: [Mode],        // top is current mode
-    brace_depth: usize,  // only used inside interpolation
-
+    line: u32,           // 1-based
+    col: u32,            // 1-based
+    modes: [Mode],       // top is current mode
     diagnostics: [Diagnostic],
-    tokens: [Token],
 }
 ```
 
 `Mode`:
 
 ```text
-Mode = Normal | String | Interpolation
+Mode = Normal | String | Interpolation { brace_depth: u32 }
 ```
 
 - `Normal` — ordinary Cax tokens.
 - `String` — inside a string literal; emits `StringText`/`StringEnd` and
-  switches to `Interpolation` on `{`.
-- `Interpolation` — inside `{...}` in a string; emits normal tokens, but a `}`
-  at brace depth zero closes the interpolation and returns to `String`.
+  pushes `Interpolation` on `{`.
+- `Interpolation { brace_depth }` — inside `{...}` in a string; emits normal
+  tokens, but a `}` at brace depth zero closes the interpolation and returns to
+  `String`.
+
+Why these fields and no others:
+
+| Field | Why it is in the lexer |
+|---|---|
+| `src` | Source bytes; every token stores a span, not a copied string |
+| `file` | File identity for diagnostics |
+| `pos` | Cursor into `src` |
+| `line`, `col` | Cursor position stamped into token spans |
+| `modes` | Interpolation can nest strings, which can nest interpolation |
+| `diagnostics` | Lexical errors are collected while scanning |
+
+`brace_depth` lives inside `Mode::Interpolation`, not as a separate field. A
+token list is returned by `tokenize()`, not stored on the lexer. `line_starts`,
+`raw_mode`, attributes, and the parser's block/statement state do not belong in
+the lexer. Apart from source/diagnostic bookkeeping, if a field does not affect
+the next token, it does not belong here.
 
 Keep a **mode stack**, not a single mode, because interpolation can contain a
 nested string that contains another interpolation:
@@ -284,11 +298,11 @@ these operations somewhere.
 
 | Method | Purpose |
 |---|---|
-| `new(src: str, file: FileId) Lexer` | Store source, initialise cursor and line table |
+| `new(src: str, file: FileId) Lexer` | Store source/file, initialise cursor and mode stack |
 | `tokenize() [Token]` | Run to EOF and return the token list |
 | `next_token() Token` | Produce one token (pull-based variant) |
 | `at_end() bool` | Cursor is at EOF |
-| `finish() [Token]` | Emit `Eof`, return tokens, return diagnostics |
+| `take_diagnostics() [Diagnostic]` | Return collected diagnostics and clear them |
 
 If you prefer a pull lexer, `next_token` is the driver and `tokenize` loops
 over it. If you prefer a push lexer, `tokenize` is the driver and `next_token`
@@ -311,7 +325,7 @@ cost is one array, which is negligible.
 | `mark() Position` | Snapshot current position |
 | `span_from(start: Position) Span` | Span from `start` to now |
 | `slice(start: usize, end: usize) str` | Source slice for token text |
-| `line_col(offset: usize) (u32, u32)` | Compute line/column from a byte offset |
+| `span_here() Span` | Span for the current token position |
 
 Use byte comparisons, not `char` comparisons, for ASCII syntax. Cax's syntax is
 ASCII; only string contents and char literals need Unicode decoding.
@@ -350,10 +364,10 @@ use XID_Start/XID_Continue and define normalisation rules.
 | `lex_exponent() bool` | `e`/`E` with optional sign |
 | `lex_char() TokenKind` | `'x'` or `'\n'` etc. |
 | `lex_string() TokenKind` | Opens string mode and consumes the first segment |
-| `lex_string_text() TokenKind` | Consume literal text until `"`, `{`, or EOF |
+| `lex_string_text() TokenKind` | Consume one raw text span until a string/interpolation delimiter |
 | `lex_escape() bool` | Consume one escape sequence |
-| `lex_interp_start() TokenKind` | Handle `{` inside a string |
-| `lex_interp_end() TokenKind` | Handle `}` that closes an interpolation |
+| `lex_interp_start() TokenKind` | Handle `{` inside a string; push interpolation mode |
+| `lex_interp_end() TokenKind` | Handle `}` at interpolation depth zero; pop mode |
 
 Details:
 
@@ -403,15 +417,15 @@ so check that before single `Bang`.
 
 ### 5.7 String interpolation
 
-This is the hardest part of the lexer. Use the mode stack.
+A string is not one opaque token. The lexer emits a small token stream so the
+parser can build a `StringLit` with text and expression parts without re-lexing.
+This is the only reason the lexer needs a mode stack.
 
-The token stream for:
+#### 5.7.1 Simple token streams
 
 ```cax
 "hello {name}!"
 ```
-
-is:
 
 ```text
 StringStart
@@ -423,13 +437,12 @@ StringText("!")
 StringEnd
 ```
 
-The token stream for:
+An interpolation contains normal Cax tokens. Braces inside it are ordinary
+`LBrace`/`RBrace` tokens, not interpolation delimiters:
 
 ```cax
 "a {Vec3 { x: 1 }} b"
 ```
-
-is:
 
 ```text
 StringStart
@@ -446,30 +459,130 @@ StringText(" b")
 StringEnd
 ```
 
-Algorithm:
+`StringText` is a raw source span. The parser decodes escapes and doubled braces
+when it builds the text parts. The lexer validates that the escapes are legal.
 
-1. In `Normal` mode, on `"` emit `StringStart`, push `String`, and consume the
-   opening quote.
-2. In `String` mode:
-   - `"` emits `StringEnd`, pops the mode, consumes the quote.
-   - `{` followed by `{` emits `StringText("{")` and consumes both.
-   - `}` followed by `}` emits `StringText("}")` and consumes both.
-   - `{` otherwise emits `InterpStart`, pushes `Interpolation`, sets
-     `brace_depth = 0`, and consumes the `{`.
-   - Other bytes accumulate into `StringText` until one of the above or EOF.
-3. In `Interpolation` mode:
-   - `{` increments `brace_depth`, emits `LBrace`.
-   - `}` at `brace_depth > 0` decrements and emits `RBrace`.
-   - `}` at `brace_depth == 0` emits `InterpEnd`, pops back to `String`.
-   - `"` pushes a new `String` mode and emits `StringStart`.
-   - Everything else is lexed normally.
-4. At EOF with a non-empty mode stack: emit a diagnostic for each unterminated
-   string/interpolation. Synthesise the missing closing tokens so the parser
-   can finish.
+#### 5.7.2 Nested strings and interpolations
 
-Do not let the parser re-lex strings. The parser should receive `StringStart`,
-`StringText`, expression tokens, `InterpEnd`, and `StringEnd`. It can build a
-`StringLiteral` AST node with text and expression segments.
+Because interpolation can contain any expression, it can contain another
+string. That string can itself interpolate:
+
+```cax
+"outer { "inner {x}" } end"
+```
+
+Token stream:
+
+```text
+StringStart
+StringText("outer ")
+InterpStart
+StringStart
+StringText("inner ")
+InterpStart
+Ident(x)
+InterpEnd
+StringEnd
+InterpEnd
+StringText(" end")
+StringEnd
+```
+
+The mode stack is:
+
+```text
+Normal
+String                 "outer ...
+Interpolation          { ...
+String                 "inner ...
+Interpolation          {x}
+String                 after x
+Interpolation          after the nested string
+String                 after }
+Normal                 after the final quote
+```
+
+The nested quotes are not escaped. In `Interpolation` mode, `"` starts a nested
+string. In `String` mode, `\"` is a literal quote character.
+
+#### 5.7.3 String-mode rules
+
+In `String` mode, the next token is the end of a text chunk, the opening of an
+interpolation, or `StringEnd`:
+
+- `"` emits `StringEnd`, pops the string mode, and consumes the quote.
+- `\` starts an escape. Validate it and include it in the current `StringText`
+  span. `\{` and `\}` produce literal braces.
+- `{` followed by `{` emits a `StringText` span for the doubled brace.
+- `}` followed by `}` emits a `StringText` span for the doubled brace.
+- `{` otherwise emits `InterpStart`, pushes
+  `Interpolation { brace_depth: 0 }`, and consumes `{`.
+- `}` otherwise is an error: a lone `}` in string text must be written `}}` or
+  `\}`. Report it and recover as text.
+- Any other byte is part of a `StringText` chunk. A newline is not allowed in a
+  normal string; use `\n`.
+
+Adjacent text should be accumulated into one `StringText` token when possible.
+Do not emit one token per character.
+
+#### 5.7.4 Interpolation-mode rules
+
+In `Interpolation { brace_depth }` mode, the lexer is lexing ordinary Cax
+tokens, with two special brace cases:
+
+- `{` increments the top interpolation frame's `brace_depth` and emits `LBrace`.
+- `}` at `brace_depth > 0` decrements it and emits `RBrace`.
+- `}` at `brace_depth == 0` emits `InterpEnd` and pops back to `String`.
+
+Everything else follows normal mode. This includes:
+
+- `"` pushes `String` and emits `StringStart`; that nested string returns to
+  the interpolation when its `StringEnd` is emitted.
+- Identifiers, numbers, keywords, operators, comments, and punctuation are
+  lexed normally. Newlines inside interpolation are ordinary whitespace, so a
+  multiline expression or block is legal even though raw string text cannot
+  contain a newline.
+- `if`, `switch`, struct literals, and block expressions work because their
+  braces are counted.
+- A backslash is not a string escape here. It is only special inside a string.
+  `\"` inside interpolation is not a valid way to write a nested string; write
+  `"..."` instead.
+
+The brace counter is per interpolation frame. It is stored in
+`Mode::Interpolation { brace_depth }`, not in a separate lexer field. A nested
+string's interpolation gets its own frame and therefore its own depth.
+
+#### 5.7.5 Empty, unclosed, and malformed cases
+
+- `"{}"` is lexically valid: `InterpStart`, `InterpEnd`. The parser rejects the
+  empty expression.
+- `"a } b"` is a lexical error at the lone `}`. Use `"a }} b"` or
+  `"a \} b"`.
+- `"a {hp"` reaches EOF in `Interpolation` mode. Report one unterminated
+  interpolation, synthesise `InterpEnd`, then synthesise `StringEnd`.
+- An unterminated nested string is reported at the string that is still open;
+  do not report the outer string separately unless it is also unclosed.
+- An invalid escape reports one diagnostic at the escape and keeps the text as
+  best it can.
+- At EOF with a non-empty mode stack, emit one diagnostic per unclosed
+  string/interpolation frame and synthesise the missing close tokens so the
+  parser can finish.
+
+#### 5.7.6 Spans and parser contract
+
+- `StringStart`/`StringEnd` spans include the quote characters.
+- `InterpStart`/`InterpEnd` spans include the brace characters.
+- `StringText` spans cover the raw source text, including escapes and doubled
+  braces.
+- Expression tokens inside interpolation have their normal spans. Diagnostics
+  for an interpolation expression point at the expression, not the whole
+  string.
+- The lexer does not build a string value, decode escapes, parse expressions,
+  or enforce displayable types. Those are parser, type-checker, and lowering
+  jobs.
+
+No runtime format string is involved. The lexer never looks for `{}` format
+specifiers; `{0}` is just `InterpStart`, `Int(0)`, `InterpEnd`.
 
 ### 5.8 Attributes and the file attribute
 

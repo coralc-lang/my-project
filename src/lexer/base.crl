@@ -1,12 +1,32 @@
+use common { Token, TokenKind };
+
 pub struct Lexer {
     str file;
-    u8* cur;
-    usize col;
-    usize line;
+    usize pos;
+    u32 col;
+    u32 line;
 
     bool atEnd() { return self.pos >= self.len }
 
+    bool isIdentStart(u8 c) {
+        return true;
+    }
+
+    TokenKind KeywordKind(str name) {
+        switch (s.len) {
+            2 => {
+                if (*(u16*)s.ptr) == 29537) return TokenKind::As; // basic optimization rather than string compare, string compare is 
+                if (*(u16*)s.ptr) == 28262) return TokenKind::Fn; // fn
+                if (*(u16*)s.ptr) == 26217) return TokenKind::If; // if
+                if (*(u16*)s.ptr) == 28265) return TokenKind::If; // in   
+            },
+            3 => {
+                if (name.equals("for")) return TokenKind::For;
+            } 
+        }
+    }
+
     u8 peek() {
-        if 
+        return 0;
     }
 }

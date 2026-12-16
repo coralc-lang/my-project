@@ -48,7 +48,10 @@ Key decisions:
 - Value semantics for structs, enums, fixed arrays, and handles.
 - COW for `str` and `T[]`; coroutine arenas for suspension state.
 - `if`/`else` and `switch` are expressions; `switch` replaces `match`.
-- `@component`, `@system`, `@startup`, and `@handler` attributes.
+- String interpolation `{expr}` is compile-time lowered with no runtime format
+  specifiers; nested strings and expressions are supported.
+- `@component`, `@system`, and `@handler` attributes.
+- Engine-called DLL entry functions; `onLoad` is the load hook.
 - Raw pointers and `extern fn` only in hidden `#![raw]` engine bindings.
 
 ## Layout
