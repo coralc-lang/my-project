@@ -4,6 +4,14 @@
 
 pub mod token = use token;
 
+pub typedef FileId = u32;
+pub variant Mode
+{
+    Normal,
+    String,
+    Interpolation { u32 braceDepth }
+}
+
 pub str HostOs() {
     return flag (host) {
         // desktop

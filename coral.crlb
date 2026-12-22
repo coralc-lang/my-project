@@ -4,5 +4,5 @@ build "cax" {
     target  = "x86_64";
     opt     = "debug";
     output  = "build/cax";
-    modules = ["src", "lexer", "common"];
+    modules = ["src", "lexer", "common", "diag"];
 }

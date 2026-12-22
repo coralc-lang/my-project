@@ -181,23 +181,36 @@ Lexer {
     pos: usize,          // current byte offset
     line: u32,           // 1-based
     col: u32,            // 1-based
-    modes: [Mode],       // top is current mode
-    diagnostics: [Diagnostic],
+    modes: [Mode],       // growable stack (Vec<Mode>); top is current mode
+    diagnostics: [Diagnostic], // growable list (Vec<Diagnostic>)
 }
 ```
+
+`FileId`:
+
+```text
+type FileId = u32
+```
+
+An opaque `u32` index/handle into the compiler's source file table (used to
+attach a file identity to spans and diagnostics without copying file paths).
 
 `Mode`:
 
 ```text
-Mode = Normal | String | Interpolation { brace_depth: u32 }
+enum Mode {
+    Normal,
+    String,
+    Interpolation { brace_depth: u32 },
+}
 ```
 
 - `Normal` — ordinary Cax tokens.
 - `String` — inside a string literal; emits `StringText`/`StringEnd` and
-  pushes `Interpolation` on `{`.
+  pushes `Interpolation { brace_depth: 0 }` on `{`.
 - `Interpolation { brace_depth }` — inside `{...}` in a string; emits normal
-  tokens, but a `}` at brace depth zero closes the interpolation and returns to
-  `String`.
+  tokens, increments `brace_depth` on `{`, and on `}` either decrements
+  `brace_depth` (if `> 0`) or pops back to `String` (if `0`).
 
 Why these fields and no others:
 
@@ -756,7 +769,7 @@ The block comment contains a line break, but line breaks emit nothing. The two
 9. File-attribute token sequence (no special casing in the lexer).
 10. Recovery and fuzz tests.
 
-Milestone: tokenising `examples/*.cax` without panics or unknown tokens, with
+ Milestone: tokenising `examples/*.cax` without panics or unknown tokens, with
 snapshot tests for every token kind.
 
 ---

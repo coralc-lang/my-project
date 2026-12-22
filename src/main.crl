@@ -1,6 +1,10 @@
+/*
+ * Caxle language entry
+ */
+
 import std::ios::println;
 import std::string::String;
-use lexer::base { Lexer };
+use lexer { Lexer };
 
 pub void main()
 {

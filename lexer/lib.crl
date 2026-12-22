@@ -1,1 +1,134 @@
-pub mod base = use base;
+/*
+ * Caxle language lexer
+ */
+
+import std::vec::Vec;
+use common { FileId, Mode, token { Token, TokenKind } };
+use diag { Diag };
+
+
+pub struct Lexer {
+    str src;
+    FileId file;
+    usize pos;
+    u32 col;
+    u32 line;
+    Vec<Mode> mode;
+    Vec<Diag> diagnostics;
+    
+    static Lexer new(str& src, FileId file) {
+        Lexer l = { 
+            .src = src,
+            .file = file,
+            .pos = 0,
+            .col = 1,
+            .line = 1,
+            .mode = Vec<Mode>::new(),
+            .diagnostics = Vec<Diag>::new()
+        };
+        
+        l.mode.push(Mode::Normal);
+        return l;
+    }
+    
+    #[[inline]]
+    bool atEnd() { return self.pos >= self.src.len; }
+
+    #[[inline]]
+    bool isIdentStart(u8 c) {
+        var lower = (u32)c | 32; // flip this bit  0110 0001
+                                 //                   ^
+        return (lower >= 97 && lower <= 122) || c == '_';
+    }
+    
+    #[[inline]]
+    bool isIdentContinue(u8 c) {
+        u32 code = (u32)c;
+        u32 lower = code | 32;
+        
+        return (lower >= 97 && lower <= 122) 
+            || (code >= 48 && code <= 57)
+            || c == '_';
+    }
+
+    u8 peek() { return self.peekByte(0); }
+    u8 peekByte(usize n) {
+        if (self.atEnd()) return 0;
+        return self.src.ptr[self.pos + n];
+    }
+    
+    u8 bump() {
+        if (self.atEnd()) return 0;
+        u8 c = (u8)self.src[self.pos];
+        self.pos++;
+        if (c == '\n') {
+            self.line++; self.col++;
+        } else {
+            self.col++;
+        }
+        return c;
+    }
+    
+    bool bumpIf(bool(u8) predicate) {
+        if (self.atEnd() || !predicate(self.peek())) return false;
+        self.bump();
+        return true;
+    }
+    
+    // TokenKind KeywordKind(str& s) { // dont mind me, s is shoter than `name`
+    //     switch (s.len) {
+    //         2 => {
+    //             if (s == "as") return TokenKind::As;
+    //             if (s == "fn") return TokenKind::Fn;
+    //             if (s == "if") return TokenKind::If;
+    //             if (s == "in") return TokenKind::In;
+    //         },
+    //         3 => {
+    //             if (s == "for") return TokenKind::For;
+    //             if (s == "let") return TokenKind::Let;
+    //             if (s == "pub") return TokenKind::Pub;
+    //             if (s == "try") return TokenKind::Try;
+    //             if (s == "var") return TokenKind::Var;
+    //             if (s == "any") return TokenKind::Reserved; // we are adding them, but not in this phase
+    //         },
+    //         4 => {
+    //             if (s == "else") return TokenKind::Else;
+    //             if (s == "Enum") return TokenKind::Enum;
+    //             if (s == "loop") return TokenKind::Loop;
+    //             if (s == "null") return TokenKind::Null;
+    //             if (s == "self") return TokenKind::Self;
+    //             if (s == "true") return TokenKind::True;
+    //             if (s == "type") return TokenKind::Reserved;
+    //             if (s == "move") return TokenKind::Reserved;
+    //         },
+    //         5 => {
+    //             if (s == "break") return TokenKind::Break;
+    //             if (s == "catch") return TokenKind::Catch;
+    //             if (s == "false") return TokenKind::False;
+    //             if (s == "while") return TokenKind::While;
+    //             if (s == "yield") return TokenKind::Reserved;
+    //             if (s == "async") return TokenKind::Reserved;
+    //             if (s == "await") return TokenKind::Reserved;
+    //             if (s == "const") return TokenKind::Reserved;
+    //             if (s == "share") return TokenKind::Reserved;
+    //             if (s == "trait") return TokenKind::Reserved;
+    //         },
+    //         6 => {
+    //             if (s == "import") return TokenKind::Import;
+    //             if (s == "return") return TokenKind::Return;
+    //             if (s == "struct") return TokenKind::Struct;
+    //             if (s == "switch") return TokenKind::Switch;
+    //             if (s == "extend") return TokenKind::Reserved;
+    //             if (s == "extern") return TokenKind::Reserved;
+    //             if (s == "shared") return TokenKind::Reserved;
+    //         }
+    //         7 => {
+    //             if (s == "consume") return TokenKind::Reserved;
+    //         },
+    //         8 => {
+    //             if (s == "continue") return TokenKind::Continue;
+    //         }
+    //         else => { return TokenKind::Eof; }
+    //     }
+    // }
+}

@@ -1,0 +1,275 @@
+/*
+ * Caxle language diagnostics
+ */
+
+import std::ios { print, Repeat, Spaces };
+import std::string::String;
+
+use common {
+    FileId, token { TokenKind, Span }
+};
+
+pub enum Severity { Error, Warning }
+
+pub variant DiagKind
+{
+    // lexer
+    UnknownChar { u8 ch },
+    InvalidUtf8,
+
+    UnterminatedString,
+    UnterminatedChar,
+    UnterminatedComment,
+    UnclosedInterpolation,
+
+    NewlineInString,
+    UnescapedBraceInString,
+    InvalidEscape,
+
+    EmptyChar,
+    CharTooLong,
+
+    InvalidDigitSeparator,
+    MissingDigits,
+    InvalidDigit,
+    MissingExponentDigits,
+    NumberOverflow,
+
+    // parser
+    ReservedWord,
+    UnexpectedToken { TokenKind expected, TokenKind found },
+    ExpectedExpression { TokenKind found },
+    UnknownAttribute,
+    MisplacedAttribute,
+    RequiresRawMode,
+
+    // semantic
+    UnknownName,
+    DuplicateName,
+    AssignToImmutable,
+    TypeMismatch { TokenKind want, TokenKind got }
+}
+
+pub struct Note { String text; Option<Span> span; }
+pub struct Fix { String text; Option<struct(Span, String)> edit; }
+
+pub struct Diag {
+    Severity severity;
+    DiagKind kind;
+    FileId file;
+    Span span;
+    Option<Note> why;
+    Option<Fix> fix;
+}
+
+pub str TokenName(TokenKind k) {
+    return switch (k) {
+        TokenKind::Ident => "identifier",
+        TokenKind::Int => "integer literal",
+        TokenKind::Float => "float literal",
+        TokenKind::Eof => "end of file",
+
+        TokenKind::Semicolon => "';'",
+        TokenKind::RParen => "')'",
+        TokenKind::RBrace => "'}'",
+
+        TokenKind::Bool => "bool",
+        TokenKind::Char => "char",
+        TokenKind::Str => "str",
+        TokenKind::Void => "void",
+        TokenKind::I8 => "i8",
+        TokenKind::I16 => "i16",
+        TokenKind::I32 => "i32",
+        TokenKind::I64 => "i64",
+        TokenKind::Isize => "isize",
+        TokenKind::U8 => "u8",
+        TokenKind::U16 => "u16",
+        TokenKind::U32 => "u32",
+        TokenKind::U64 => "u64",
+        TokenKind::Usize => "usize",
+        TokenKind::F32 => "f32",
+        TokenKind::F64 => "f64",
+
+        else => "token",
+    };
+}
+
+str SeverityName(Severity s) {
+    return switch (s) {
+        Severity::Error => "error",
+        Severity::Warning => "warning",
+    };
+}
+
+str Code(DiagKind k) {
+    return switch (k) {
+        // lexer
+        DiagKind::UnknownChar { ch } => "E0001",
+        DiagKind::UnterminatedString => "E0002",
+        DiagKind::UnterminatedChar => "E0003",
+        DiagKind::UnterminatedComment => "E0004",
+        DiagKind::InvalidUtf8 => "E0006",
+        DiagKind::UnclosedInterpolation => "E0007",
+        DiagKind::NewlineInString => "E0008",
+        DiagKind::UnescapedBraceInString => "E0009",
+        DiagKind::InvalidEscape => "E0010",
+        DiagKind::EmptyChar => "E0011",
+        DiagKind::CharTooLong => "E0012",
+        DiagKind::InvalidDigitSeparator => "E0013",
+        DiagKind::MissingDigits => "E0014",
+        DiagKind::InvalidDigit => "E0015",
+        DiagKind::MissingExponentDigits => "E0016",
+        DiagKind::NumberOverflow => "E0017",
+
+        // parser
+        DiagKind::ReservedWord => "E0005",
+        DiagKind::UnexpectedToken { expected, found } => "E0101",
+        DiagKind::ExpectedExpression { found } => "E0102",
+        DiagKind::UnknownAttribute => "E0103",
+        DiagKind::MisplacedAttribute => "E0104",
+        DiagKind::RequiresRawMode => "E0105",
+
+        // semantic
+        DiagKind::UnknownName => "E0201",
+        DiagKind::DuplicateName => "E0202",
+        DiagKind::AssignToImmutable => "E0203",
+        DiagKind::TypeMismatch { want, got } => "E0308",
+    };
+}
+
+usize LineStart(str src, usize at) {
+    var i = at;
+    while (i > 0 && src[i - 1] != '\n') { i -= 1; }
+    return i;
+}
+
+usize LineEnd(str src, usize at) {
+    var i = at;
+    while (i < src.len && src[i] != '\n') { i += 1; }
+    return i;
+}
+
+void PrintRange(str src, usize from, usize to) {
+    print("{}", src.slice(from, to));
+}
+
+// the source text a span covers
+void PrintSpan(str src, Span s) {
+    print("{}", src.slice(s.start.offset, s.end.offset));
+}
+
+void PrintMessage(Diag d, str src) {
+    switch (d.kind) {
+        // lexer
+        DiagKind::UnknownChar { ch } => { print("unknown character '{}'", (char)ch); },
+        DiagKind::InvalidUtf8 => { print("invalid UTF-8"); },
+        DiagKind::UnterminatedString => { print("unterminated string"); },
+        DiagKind::UnterminatedChar => { print("unterminated char literal"); },
+        DiagKind::UnterminatedComment => { print("unterminated comment"); },
+        DiagKind::UnclosedInterpolation => { print("unclosed interpolation"); },
+        DiagKind::NewlineInString => { print("newline in string"); },
+        DiagKind::UnescapedBraceInString => { print("unescaped brace in string"); },
+        DiagKind::InvalidEscape => { print("invalid escape sequence"); },
+        DiagKind::EmptyChar => { print("empty char literal"); },
+        DiagKind::CharTooLong => { print("char literal holds more than one character"); },
+        DiagKind::InvalidDigitSeparator => { print("misplaced digit separator"); },
+        DiagKind::MissingDigits => { print("missing digits in number"); },
+        DiagKind::InvalidDigit => { print("invalid digit for this base"); },
+        DiagKind::MissingExponentDigits => { print("exponent has no digits"); },
+        DiagKind::NumberOverflow => { print("number is too large"); },
+
+        // parser
+        DiagKind::ReservedWord => {
+            print("reserved word: ");
+            PrintSpan(src, d.span);
+        },
+        DiagKind::UnexpectedToken { expected, found } => {
+            print("expected {}, found {}", TokenName(expected), TokenName(found));
+        },
+        DiagKind::ExpectedExpression { found } => {
+            print("expected expression, found {}", TokenName(found));
+        },
+        DiagKind::UnknownAttribute => { print("unknown attribute"); },
+        DiagKind::MisplacedAttribute => { print("attribute is not allowed here"); },
+        DiagKind::RequiresRawMode => { print("this requires raw mode"); },
+
+        // semantic
+        DiagKind::UnknownName => {
+            print("unknown name: ");
+            PrintSpan(src, d.span);
+        },
+        DiagKind::DuplicateName => { print("name already declared"); },
+        DiagKind::AssignToImmutable => { print("cannot assign to immutable variable"); },
+        DiagKind::TypeMismatch { want, got } => {
+            print("expected {}, found {}", TokenName(want), TokenName(got));
+        },
+    }
+}
+
+// the text after the carets
+void PrintLabel(DiagKind k) {
+    switch (k) {
+        DiagKind::TypeMismatch { want, got } => { print(" this is {}", TokenName(got)); },
+        DiagKind::UnknownName => { print(" not found in this scope"); },
+        DiagKind::ReservedWord => { print(" cannot be used as a name"); },
+        else => {},
+    }
+}
+
+pub void Render(Diag d, str path, str src) {
+    var line = d.span.start.line;
+    print("{}:{}:{}: {}: ", path, line, d.span.start.col, SeverityName(d.severity));
+    PrintMessage(d, src);
+    print(" [{}]\n\n", Code(d.kind));
+
+    var begin = LineStart(src, d.span.start.offset);
+    var end = LineEnd(src, d.span.start.offset);
+
+    print("{} | ", line);
+    PrintRange(src, begin, end);
+    print("\n");
+
+    // blank gutter as wide as the line number
+    u64 width = 0;
+    var n = line;
+    while (n > 0) { width += 1; n /= 10; }
+    print("{} | ", Spaces { width });
+
+    // tabs have to be copied through, so this stays a loop
+    var i = begin;
+    while (i < d.span.start.offset) {
+        if (src[i] == '\t') { print("\t"); } else { print(" "); }
+        i += 1;
+    }
+
+    // at least one caret, never past the end of the line
+    var stop = d.span.end.offset;
+    if (stop > end) { stop = end; }
+    u64 carets = 1u;
+    if (stop > d.span.start.offset) { carets = (u64)(stop - d.span.start.offset); }
+    print("{}", Repeat { '^', carets });
+
+    PrintLabel(d.kind);
+    print("\n\n");
+
+    switch (d.why) {
+        Option::Some { value } => {
+            print("why:  {}", value.text);
+            switch (value.span) {
+                Option::Some { value } => {
+                    print(" (line {}: ", value.start.line);
+                    PrintRange(src, LineStart(src, value.start.offset), LineEnd(src, value.start.offset));
+                    print(")");
+                },
+                Option::None => {},
+            }
+            print("\n");
+        },
+        Option::None => {},
+    }
+
+    switch (d.fix) {
+        Option::Some { value } => { print("fix:  {}\n", value.text); },
+        Option::None => {},
+    }
+}
