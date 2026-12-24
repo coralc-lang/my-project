@@ -88,7 +88,7 @@ part is that the parser and lexer agree.
 | `Ident` | Identifier |
 | `Int` | Integer literal |
 | `Float` | Float literal |
-| `Char` | Character literal |
+| `CharLit` | Character literal |
 | `StringStart` | Opening `"` of a string literal |
 | `StringText` | Literal text chunk inside a string |
 | `StringEnd` | Closing `"` of a string literal |
@@ -103,17 +103,17 @@ token. See §5.7.
 ```text
 As        Break     Catch     Continue  Else      Enum
 False     Fn        For       If        Import    In
-Let       Loop      Null      Pub       Return    Self      Start
+Let       Loop      Null      Pub       Return    Self
 Struct    Switch    True      Try       Var       While     Yield
 ```
 
 ### 2.3 Primitive type keywords
 
 ```text
-TyBool    TyChar    TyStr     TyVoid
-TyI8      TyI16     TyI32     TyI64     TyIsize
-TyU8      TyU16     TyU32     TyU64     TyUsize
-TyF32     TyF64
+Bool      Char      Str       Void
+I8        I16       I32       I64       Isize
+U8        U16       U32       U64       Usize
+F32       F64
 ```
 
 Primitive type names are keywords. `let i32 = 3` is a parse error, not a
@@ -163,7 +163,7 @@ longest matching token.
 These are lexed as `Reserved` with their original text:
 
 ```text
-async await class const consume dyn extend extern move
+any async await class const consume dyn extend extern move
 share shared trait type
 ```
 
@@ -240,28 +240,9 @@ nested string that contains another interpolation:
 
 ## 4. The main loop
 
-At a high level:
-
-```text
-tokenize():
-    while not at_end():
-        skip_trivia()                 // whitespace and comments only
-        if at_end(): break
-
-        start = mark()
-        c = peek_byte()
-
-        if is_ident_start(c):
-            kind = lex_identifier_or_keyword()
-        else if is_digit(c):
-            kind = lex_number()
-        else:
-            kind = lex_operator_or_punctuation()
-
-        emit(kind, start)
-
-    emit(Eof, mark())
-```
+The driver is pull-based: `tokenize()` calls `next_token()` until it returns
+`Eof`. `next_token()` checks the mode stack first, because whitespace is text
+inside a string. See [the methods](lexer_methods.md) for the full loop.
 
 `skip_trivia` is responsible for whitespace and comments only. It must be
 careful not to loop forever on an invalid byte; if it cannot make progress,
@@ -334,7 +315,7 @@ cost is one array, which is negligible.
 | `bump() u8` | Consume and return current byte, updating line/col |
 | `bump_if(predicate: fn(u8) bool) bool` | Consume only if predicate matches |
 | `eat(byte: u8) bool` | Consume an exact byte |
-| `expect(byte: u8) bool` | Consume if present, else emit an error |
+| `expect(byte: u8, kind: DiagKind) bool` | Consume if present, else emit an error |
 | `mark() Position` | Snapshot current position |
 | `span_from(start: Position) Span` | Span from `start` to now |
 | `slice(start: usize, end: usize) str` | Source slice for token text |
@@ -376,7 +357,7 @@ use XID_Start/XID_Continue and define normalisation rules.
 | `lex_int_body(radix: u32) bool` | Digits with `_` separators |
 | `lex_exponent() bool` | `e`/`E` with optional sign |
 | `lex_char() TokenKind` | `'x'` or `'\n'` etc. |
-| `lex_string() TokenKind` | Opens string mode and consumes the first segment |
+| `lex_string() TokenKind` | Consume the opening quote and enter string mode |
 | `lex_string_text() TokenKind` | Consume one raw text span until a string/interpolation delimiter |
 | `lex_escape() bool` | Consume one escape sequence |
 | `lex_interp_start() TokenKind` | Handle `{` inside a string; push interpolation mode |
@@ -399,9 +380,10 @@ Details:
   Never panic.
 
 Numeric literal values are not converted by the lexer unless you decide to
-store a parsed integer/float in the token. Storing the span and letting the
+store a parsed integer/float in the token. The lexer does report `NumberOverflow` for an integer literal that
+does not fit in `u64`. Storing the span and letting the
 parser/type checker parse is fine; storing a value is faster. Either is
-acceptable. If you store a value, report overflow as a lex error, not a crash.
+acceptable.
 
 ### 5.6 Operators and punctuation
 
@@ -571,15 +553,15 @@ string's interpolation gets its own frame and therefore its own depth.
   empty expression.
 - `"a } b"` is a lexical error at the lone `}`. Use `"a }} b"` or
   `"a \} b"`.
-- `"a {hp"` reaches EOF in `Interpolation` mode. Report one unterminated
-  interpolation, synthesise `InterpEnd`, then synthesise `StringEnd`.
+- `"a {hp` (no closing quote) reaches EOF in `Interpolation` mode. Report one unterminated
+  interpolation, synthesise `InterpEnd`, then synthesise `StringEnd`. With a quote after `hp`,
+  that quote opens a nested string, so the error is `UnterminatedString`.
 - An unterminated nested string is reported at the string that is still open;
   do not report the outer string separately unless it is also unclosed.
 - An invalid escape reports one diagnostic at the escape and keeps the text as
   best it can.
-- At EOF with a non-empty mode stack, emit one diagnostic per unclosed
-  string/interpolation frame and synthesise the missing close tokens so the
-  parser can finish.
+- At EOF with a non-empty mode stack, report only the innermost unclosed frame
+  and synthesise all the missing close tokens so the parser can finish.
 
 #### 5.7.6 Spans and parser contract
 
@@ -622,11 +604,11 @@ then rejects it.
 
 | Method | Purpose |
 |---|---|
-| `error(span: Span, message: str)` | Record a diagnostic |
-| `error_here(message: str)` | Record a diagnostic at the current position |
-| `warn(span: Span, message: str)` | Optional warning |
+| `error(span: Span, kind: DiagKind)` | Record a diagnostic |
+| `error_here(kind: DiagKind)` | Record a diagnostic at the current position |
+| `warn(span: Span, kind: DiagKind)` | Optional warning |
 | `synthetic(kind: TokenKind, span: Span) Token` | Create a recovery token |
-| `recover_unknown()` | Consume one byte and emit `Unknown` |
+| `recover_unknown()` | Consume one character and emit `Unknown` |
 
 Rules:
 
@@ -662,7 +644,7 @@ let x: f32 = 1.5e-3;
 Let
 Ident("x")
 Colon
-TyF32
+F32
 Equal
 Float("1.5e-3")
 Semicolon
@@ -688,14 +670,14 @@ Ident("mu_alloc")
 LParen
 Ident("size")
 Colon
-TyUsize
+Usize
 Comma
 Ident("align")
 Colon
-TyUsize
+Usize
 RParen
 Star
-TyU8
+U8
 Semicolon
 Eof
 ```
@@ -749,7 +731,7 @@ The block comment contains a line break, but line breaks emit nothing. The two
    interpolation tokens and let the parser parse.
 9. **Allocating a new string per identifier.** Slice the source.
 10. **Panicking on invalid UTF-8.** The source should be validated as UTF-8 on
-    load; if not, report a diagnostic and continue with byte tokens.
+    load; if not, report `InvalidUtf8` and continue with byte tokens.
 11. **Forgetting `Eof`.** The parser relies on a sentinel token.
 12. **Using `char` for ASCII syntax.** Byte-based scanning is simpler and faster
     for the ASCII grammar.

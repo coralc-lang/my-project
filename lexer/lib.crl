@@ -3,9 +3,11 @@
  */
 
 import std::vec::Vec;
-use common { FileId, Mode, token { Token, TokenKind } };
-use diag { Diag };
+import core::char_util { isHexDigit, charIsValid, digitValue, newline, tab, space, carriageReturn };
+use common { FileId, Mode, token { Token, TokenKind, Span, Position } };
+use diag { Diag, DiagKind, Severity, Fix, Note };
 
+u8 _;
 
 pub struct Lexer {
     str src;
@@ -23,7 +25,7 @@ pub struct Lexer {
             .pos = 0,
             .col = 1,
             .line = 1,
-            .mode = Vec<Mode>::new(),
+            .mode = Vec<Mode>::withCap(6),
             .diagnostics = Vec<Diag>::new()
         };
         
@@ -34,25 +36,9 @@ pub struct Lexer {
     #[[inline]]
     bool atEnd() { return self.pos >= self.src.len; }
 
-    #[[inline]]
-    bool isIdentStart(u8 c) {
-        var lower = (u32)c | 32; // flip this bit  0110 0001
-                                 //                   ^
-        return (lower >= 97 && lower <= 122) || c == '_';
-    }
-    
-    #[[inline]]
-    bool isIdentContinue(u8 c) {
-        u32 code = (u32)c;
-        u32 lower = code | 32;
-        
-        return (lower >= 97 && lower <= 122) 
-            || (code >= 48 && code <= 57)
-            || c == '_';
-    }
-
     u8 peek() { return self.peekByte(0); }
     u8 peekByte(usize n) {
+        if (self.pos + n >= self.src.len) return 0;
         if (self.atEnd()) return 0;
         return self.src.ptr[self.pos + n];
     }
@@ -61,74 +47,297 @@ pub struct Lexer {
         if (self.atEnd()) return 0;
         u8 c = (u8)self.src[self.pos];
         self.pos++;
-        if (c == '\n') {
-            self.line++; self.col++;
+        if (c == newline) {
+            self.line++;
+            self.col = 1;
         } else {
             self.col++;
         }
         return c;
     }
     
+    #[[inline]]
     bool bumpIf(bool(u8) predicate) {
         if (self.atEnd() || !predicate(self.peek())) return false;
-        self.bump();
+        _ = self.bump();
         return true;
     }
     
-    // TokenKind KeywordKind(str& s) { // dont mind me, s is shoter than `name`
-    //     switch (s.len) {
-    //         2 => {
-    //             if (s == "as") return TokenKind::As;
-    //             if (s == "fn") return TokenKind::Fn;
-    //             if (s == "if") return TokenKind::If;
-    //             if (s == "in") return TokenKind::In;
-    //         },
-    //         3 => {
-    //             if (s == "for") return TokenKind::For;
-    //             if (s == "let") return TokenKind::Let;
-    //             if (s == "pub") return TokenKind::Pub;
-    //             if (s == "try") return TokenKind::Try;
-    //             if (s == "var") return TokenKind::Var;
-    //             if (s == "any") return TokenKind::Reserved; // we are adding them, but not in this phase
-    //         },
-    //         4 => {
-    //             if (s == "else") return TokenKind::Else;
-    //             if (s == "Enum") return TokenKind::Enum;
-    //             if (s == "loop") return TokenKind::Loop;
-    //             if (s == "null") return TokenKind::Null;
-    //             if (s == "self") return TokenKind::Self;
-    //             if (s == "true") return TokenKind::True;
-    //             if (s == "type") return TokenKind::Reserved;
-    //             if (s == "move") return TokenKind::Reserved;
-    //         },
-    //         5 => {
-    //             if (s == "break") return TokenKind::Break;
-    //             if (s == "catch") return TokenKind::Catch;
-    //             if (s == "false") return TokenKind::False;
-    //             if (s == "while") return TokenKind::While;
-    //             if (s == "yield") return TokenKind::Reserved;
-    //             if (s == "async") return TokenKind::Reserved;
-    //             if (s == "await") return TokenKind::Reserved;
-    //             if (s == "const") return TokenKind::Reserved;
-    //             if (s == "share") return TokenKind::Reserved;
-    //             if (s == "trait") return TokenKind::Reserved;
-    //         },
-    //         6 => {
-    //             if (s == "import") return TokenKind::Import;
-    //             if (s == "return") return TokenKind::Return;
-    //             if (s == "struct") return TokenKind::Struct;
-    //             if (s == "switch") return TokenKind::Switch;
-    //             if (s == "extend") return TokenKind::Reserved;
-    //             if (s == "extern") return TokenKind::Reserved;
-    //             if (s == "shared") return TokenKind::Reserved;
-    //         }
-    //         7 => {
-    //             if (s == "consume") return TokenKind::Reserved;
-    //         },
-    //         8 => {
-    //             if (s == "continue") return TokenKind::Continue;
-    //         }
-    //         else => { return TokenKind::Eof; }
-    //     }
-    // }
+    #[[inline]]
+    bool eat(u8 byte) {
+        if(self.atEnd() || self.peek() != byte) return false;
+        _ = self.bump();
+        return true;
+    }
+    
+    #[[inline]]
+    bool expect(u8 byte, DiagKind errorKind) {
+        if (self.eat(byte)) return true;
+        self.errorHere(errorKind);
+        return false;
+    }
+    
+    #[[inline]]
+    Position mark() { return Position { .offset = self.pos, .line = self.line, .col = self.col }; }
+    Span spanFrom(Position start) { return Span { .start = start, .end = self.mark() }; }
+    Span spanHere() { return Span { .start = self.mark(), .end = self.mark() }; }
+    str slice(usize start, usize end) { return self.src.slice(start, end); };
+    
+    Mode& top() {
+        return self.mode.at(self.mode.len - 1);
+    }
+
+    void error(Span span, DiagKind kind) // Option<Note> why, Option<Fix> fix)
+    {
+        self.diagnostics.push(Diag {
+            .severity = Severity::Error,
+            .kind = kind,
+            .file = self.file,
+            .span = span,
+            .why = Option<Note>::None,
+            .fix = Option<Fix>::None
+        });
+    }
+    
+    void errorHere(DiagKind kind) {
+        Position here = self.mark();
+        if (!self.atEnd()) _ = self.bump();
+        Position end = self.mark();
+        self.error(Span { .start = here, .end = end }, kind);
+    }
+    
+    void consumeLineComment() {
+        while(!self.atEnd() && self.peek() != newline)
+            _ = self.bump();
+    }
+    
+    void consumeBlockComment() {
+        var start = self.mark();
+        _ = self.bump(); _ = self.bump();
+        while(!self.atEnd()) {
+            if (self.peek() == '*' && self.peekByte(1) == '/') {
+                self.bump(); self.bump();
+                return;
+            }
+            self.bump();
+        }
+        self.error(self.spanFrom(start), DiagKind::UnterminatedComment);
+    }
+    
+    void skipTrivia() {
+        loop {
+            u8 c = self.peek();
+            switch (c) {
+                space | tab | carriageReturn | newline => { _ = self.bump(); }
+                '/' => {
+                    const c = self.peekByte(1);
+                    if (c == '/') self.consumeLineComment();
+                    if (c == '*') self.consumeBlockComment();
+                }
+                else => {
+                    return;
+                }
+            }
+        }
+    }
+    
+    // Text and identifiers
+    #[[inline]]
+    bool isIdentStart(u8 c) {
+        var lower = (u32)c | 32; // flip this bit  0110 0001
+                                 //                   ^
+        return (lower >= 97 && lower <= 122) || c == '_';
+    }
+
+    bool isIdentContinue(u8 c) {
+        u32 code = (u32)c;
+        u32 lower = code | 32;
+
+        return (lower >= 97 && lower <= 122) 
+            || (code >= 48 && code <= 57)
+            || c == '_';
+    }
+    
+    str lexIdentifier() {
+        if (self.atEnd()) {
+            self.errorHere(DiagKind::UnexpectedEOF);
+            return "";
+        }
+        if (!self.isIdentStart(self.peek())) {
+            u8 ch = self.peek();
+            Position start = self.mark();
+            _ = self.bump();
+            Position end = self.mark();
+            self.error(Span::make(start, end), DiagKind::UnknownChar{ch});
+            return "";
+        }
+
+        usize start = self.pos;
+        _ = self.bump();
+
+        while (!self.atEnd() && self.isIdentContinue(self.peek())) {
+            _ = self.bump();
+        }
+
+        return self.slice(start, self.pos);
+    }
+    
+    
+    TokenKind KeywordKind(str& s) { // dont mind me, s is shoter than `name`
+        switch (s.len) {
+            2 => {
+                if (s == "as") return TokenKind::As;
+                if (s == "fn") return TokenKind::Fn;
+                if (s == "if") return TokenKind::If;
+                if (s == "in") return TokenKind::In;
+            },
+            3 => {
+                if (s == "for") return TokenKind::For;
+                if (s == "let") return TokenKind::Let;
+                if (s == "pub") return TokenKind::Pub;
+                if (s == "try") return TokenKind::Try;
+                if (s == "var") return TokenKind::Var;
+                if (s == "any") return TokenKind::Reserved; // we are adding them, but not in this phase
+            },
+            4 => {
+                if (s == "else") return TokenKind::Else;
+                if (s == "enum") return TokenKind::Enum;
+                if (s == "loop") return TokenKind::Loop;
+                if (s == "null") return TokenKind::Null;
+                if (s == "self") return TokenKind::Self;
+                if (s == "true") return TokenKind::True;
+                if (s == "type") return TokenKind::Reserved;
+                if (s == "move") return TokenKind::Reserved;
+            },
+            5 => {
+                if (s == "break") return TokenKind::Break;
+                if (s == "catch") return TokenKind::Catch;
+                if (s == "false") return TokenKind::False;
+                if (s == "while") return TokenKind::While;
+                if (s == "yield") return TokenKind::Reserved;
+                if (s == "async") return TokenKind::Reserved;
+                if (s == "await") return TokenKind::Reserved;
+                if (s == "const") return TokenKind::Reserved;
+                if (s == "share") return TokenKind::Reserved;
+                if (s == "trait") return TokenKind::Reserved;
+            },
+            6 => {
+                if (s == "import") return TokenKind::Import;
+                if (s == "return") return TokenKind::Return;
+                if (s == "struct") return TokenKind::Struct;
+                if (s == "switch") return TokenKind::Switch;
+                if (s == "extend") return TokenKind::Reserved;
+                if (s == "extern") return TokenKind::Reserved;
+                if (s == "shared") return TokenKind::Reserved;
+            }
+            7 => {
+                if (s == "consume") return TokenKind::Reserved;
+            },
+            8 => {
+                if (s == "continue") return TokenKind::Continue;
+            }
+        }
+        return TokenKind::Ident;
+    }
+    
+    TokenKind lexerIdentOrKeyword() {
+        var text = self.lexIdentifier();
+        return self.KeywordKind(text);
+    }
+    
+    // Literals
+    void finishUtf8Scalar() {
+        while(!self.atEnd() && (self.peek() & 0xC0) == 0x80)
+            _ = self.bump();
+    }
+    
+    bool lexEscape() {
+        var start = self.mark();
+        _ = self.bump();
+        if (self.atEnd() || self.peek() == newline || tab) return false;
+        
+        var c = self.bump();
+        if (c == 'n' || 'r' || 't' || '\\' || '"' || '\'' || '{' || '}' || '0')
+            return true;
+        if (c == 'u') {
+            if (self.eat('{')) {
+                u8 value = 0;
+                var count = 0;
+                while (!self.atEnd() && isHexDigit(self.peek())) {
+                    var d = self.bump();
+                    if (count < 6)
+                        value *= 16 + digitValue(d);
+                    count += 1;
+                }
+                if (self.eat('}') && count <= 6 && charIsValid((char)value))
+                    return true;
+            } 
+        } else 
+            self.finishUtf8Scalar();
+            
+        self.error(self.spanFrom(start), DiagKind::InvalidEscape);
+        return false;
+    }
+    
+    TokenKind lexInterpStart() {
+        _ = self.bump();
+        self.mode.push(Mode::Interpolation{0});
+        return TokenKind::InterpStart;
+    }
+    
+    TokenKind lexInterpEnd() {
+        _ = self.bump();
+        
+        Mode current = self.top();
+        switch (current) {
+            Mode::Interpolation { braceDepth } => {
+                if (braceDepth > 0) {
+                    u32 depth = braceDepth - 1;
+                    self.mode.pop();
+                    self.mode.push(Mode::Interpolation {
+                        .braceDepth = depth
+                    });                    
+                    return TokenKind::RBrace;
+                }
+            },
+            else => {  }
+        }
+        self.mode.pop();
+        return TokenKind::InterpEnd;
+    }
+    
+    TokenKind lexString() {
+        _ = self.bump();
+        self.mode.push(Mode::String);
+        return TokenKind::StringStart;
+    }
+    
+    TokenKind lexStringText() {
+        while (!self.atEnd()) {
+            u8 c = self.peek();
+            switch (c) {
+                '"' | newline | carriageReturn => { break; },
+                '{' => {
+                    if (self.peekByte(1) != '{') break;
+                    _ = self.bump(); _ = self.bump();
+                },
+                '}' => {
+                    if (self.peekByte(1) == '}') {
+                        _ = self.bump(); _ = self.bump();
+                    } else {
+                        var s = self.mark();
+                        _ = self.bump();
+                        self.error(self.spanFrom(s), DiagKind::UnescapedBraceInString);
+                    }
+                },
+                '\\' => {
+                    self.lexEscape();
+                },
+                else => {
+                    _ = self.bump();
+                }
+            }
+        }
+        return TokenKind::StringText;
+    }    
 }

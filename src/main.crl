@@ -4,18 +4,36 @@
 
 import std::ios::println;
 import std::string::String;
+use common { FileId, token { Token, Span, Position } };
+use diag { Render, TokenName };
 use lexer { Lexer };
 
-pub void main()
-{
-    str s = "4343";
-    str& a = s;
-    // str& s = "";
-    // String a = String::new() + "hello";
-    // assert(false);
-    // void *p = (void*)0;
-    // i32[3] c = { 4, 4, 4 };
-    // c[5] = 4;// this is not checked, and the compiler legit allows it.
-    println("hello {}", a); // the index here is checked, but the one above is not.
-}
+pub void main() {
+    str path = "test.cax";
+    str src = R"S(
+    fn main() {
+        let x = 42;
+    })S";
+    Lexer lex = Lexer::new(src, 0);
 
+    while (!lex.atEnd()) {
+        lex.skipTrivia();
+        if (lex.atEnd()) break;
+
+        Position start = lex.mark();
+        var kind = lex.lexerIdentOrKeyword();
+        Position end = lex.mark();
+
+        Token tok = Token::makeToken(kind, Span::make(start, end));
+        println("kind={} span={}:{}..{}:{}",
+            TokenName(tok.kind),
+            tok.span.start.line, tok.span.start.col,
+            tok.span.end.line, tok.span.end.col);
+    }
+
+    usize count = lex.diagnostics.count();
+    println("diags={}", count);
+    for (usize i = 0; i < count; i++) {
+        Render(lex.diagnostics.at(i), path, src);
+    }
+}

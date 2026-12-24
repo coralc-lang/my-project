@@ -47,7 +47,10 @@ pub variant DiagKind
     UnknownName,
     DuplicateName,
     AssignToImmutable,
-    TypeMismatch { TokenKind want, TokenKind got }
+    TypeMismatch { str want, str got }
+    
+    // misc
+    UnexpectedEOF
 }
 
 pub struct Note { String text; Option<Span> span; }
@@ -64,15 +67,43 @@ pub struct Diag {
 
 pub str TokenName(TokenKind k) {
     return switch (k) {
+        TokenKind::Eof => "end of file",
+        TokenKind::Unknown => "unknown character",
+        TokenKind::Reserved => "reserved word",
         TokenKind::Ident => "identifier",
         TokenKind::Int => "integer literal",
         TokenKind::Float => "float literal",
-        TokenKind::Eof => "end of file",
-
-        TokenKind::Semicolon => "';'",
-        TokenKind::RParen => "')'",
-        TokenKind::RBrace => "'}'",
-
+        TokenKind::CharLit => "char literal",
+        TokenKind::StringStart => "string",
+        TokenKind::StringText => "string text",
+        TokenKind::StringEnd => "end of string",
+        TokenKind::InterpStart => "start of interpolation",
+        TokenKind::InterpEnd => "end of interpolation",
+        TokenKind::As => "'as'",
+        TokenKind::Break => "'break'",
+        TokenKind::Catch => "'catch'",
+        TokenKind::Continue => "'continue'",
+        TokenKind::Else => "'else'",
+        TokenKind::Enum => "'enum'",
+        TokenKind::False => "'false'",
+        TokenKind::Fn => "'fn'",
+        TokenKind::For => "'for'",
+        TokenKind::If => "'if'",
+        TokenKind::Import => "'import'",
+        TokenKind::In => "'in'",
+        TokenKind::Let => "'let'",
+        TokenKind::Loop => "'loop'",
+        TokenKind::Null => "'null'",
+        TokenKind::Pub => "'pub'",
+        TokenKind::Return => "'return'",
+        TokenKind::Self => "'self'",
+        TokenKind::Struct => "'struct'",
+        TokenKind::Switch => "'switch'",
+        TokenKind::True => "'true'",
+        TokenKind::Try => "'try'",
+        TokenKind::Var => "'var'",
+        TokenKind::While => "'while'",
+        TokenKind::Yield => "'yield'",
         TokenKind::Bool => "bool",
         TokenKind::Char => "char",
         TokenKind::Str => "str",
@@ -89,8 +120,52 @@ pub str TokenName(TokenKind k) {
         TokenKind::Usize => "usize",
         TokenKind::F32 => "f32",
         TokenKind::F64 => "f64",
-
-        else => "token",
+        TokenKind::LParen => "'('",
+        TokenKind::RParen => "')'",
+        TokenKind::LBrace => "'{'",
+        TokenKind::RBrace => "'}'",
+        TokenKind::LBracket => "'['",
+        TokenKind::RBracket => "']'",
+        TokenKind::Comma => "','",
+        TokenKind::Semicolon => "';'",
+        TokenKind::Dot => "'.'",
+        TokenKind::Colon => "':'",
+        TokenKind::At => "'@'",
+        TokenKind::Hash => "'#'",
+        TokenKind::Bang => "'!'",
+        TokenKind::Plus => "'+'",
+        TokenKind::Minus => "'-'",
+        TokenKind::Star => "'*'",
+        TokenKind::Slash => "'/'",
+        TokenKind::Percent => "'%'",
+        TokenKind::Amp => "'&'",
+        TokenKind::Pipe => "'|'",
+        TokenKind::Caret => "'^'",
+        TokenKind::Less => "'<'",
+        TokenKind::Greater => "'>'",
+        TokenKind::Equal => "'='",
+        TokenKind::AmpAmp => "'&&'",
+        TokenKind::PipePipe => "'||'",
+        TokenKind::EqualEqual => "'=='",
+        TokenKind::NotEqual => "'!='",
+        TokenKind::LessEqual => "'<='",
+        TokenKind::GreaterEqual => "'>='",
+        TokenKind::Shl => "'<<'",
+        TokenKind::Shr => "'>>'",
+        TokenKind::PlusEqual => "'+='",
+        TokenKind::MinusEqual => "'-='",
+        TokenKind::StarEqual => "'*='",
+        TokenKind::SlashEqual => "'/='",
+        TokenKind::PercentEqual => "'%='",
+        TokenKind::AmpEqual => "'&='",
+        TokenKind::PipeEqual => "'|='",
+        TokenKind::CaretEqual => "'^='",
+        TokenKind::ShlEqual => "'<<='",
+        TokenKind::ShrEqual => "'>>='",
+        TokenKind::Question => "'?'",
+        TokenKind::QuestionQuestion => "'??'",
+        TokenKind::QuestionDot => "'?.'",
+        TokenKind::FatArrow => "'=>'",
     };
 }
 
@@ -122,7 +197,7 @@ str Code(DiagKind k) {
         DiagKind::NumberOverflow => "E0017",
 
         // parser
-        DiagKind::ReservedWord => "E0005",
+        DiagKind::ReservedWord => "E0100",
         DiagKind::UnexpectedToken { expected, found } => "E0101",
         DiagKind::ExpectedExpression { found } => "E0102",
         DiagKind::UnknownAttribute => "E0103",
@@ -134,6 +209,9 @@ str Code(DiagKind k) {
         DiagKind::DuplicateName => "E0202",
         DiagKind::AssignToImmutable => "E0203",
         DiagKind::TypeMismatch { want, got } => "E0308",
+        
+        // misc
+        DiagKind::UnexpectedEOF => "E0999"
     };
 }
 
@@ -158,10 +236,12 @@ void PrintSpan(str src, Span s) {
     print("{}", src.slice(s.start.offset, s.end.offset));
 }
 
+bool IsContinuation(u8 c) { return (c & 0xC0) == 0x80; }
+
 void PrintMessage(Diag d, str src) {
     switch (d.kind) {
         // lexer
-        DiagKind::UnknownChar { ch } => { print("unknown character '{}'", (char)ch); },
+        DiagKind::UnknownChar { ch } => { print("unknown character: "); PrintSpan(src, d.span); },
         DiagKind::InvalidUtf8 => { print("invalid UTF-8"); },
         DiagKind::UnterminatedString => { print("unterminated string"); },
         DiagKind::UnterminatedChar => { print("unterminated char literal"); },
@@ -201,19 +281,29 @@ void PrintMessage(Diag d, str src) {
         DiagKind::DuplicateName => { print("name already declared"); },
         DiagKind::AssignToImmutable => { print("cannot assign to immutable variable"); },
         DiagKind::TypeMismatch { want, got } => {
-            print("expected {}, found {}", TokenName(want), TokenName(got));
+            print("expected {}, found {}", want, got);
         },
+        DiagKind::UnexpectedEOF => { print("unexpected end of file"); }
     }
 }
 
 // the text after the carets
 void PrintLabel(DiagKind k) {
     switch (k) {
-        DiagKind::TypeMismatch { want, got } => { print(" this is {}", TokenName(got)); },
+        DiagKind::TypeMismatch { want, got } => { print(" this is {}", got); },
         DiagKind::UnknownName => { print(" not found in this scope"); },
         DiagKind::ReservedWord => { print(" cannot be used as a name"); },
         else => {},
     }
+}
+
+// the affected line(s) as they would read after the fix
+void PrintEdit(str src, Span s, String text) {
+    print("{} | ", s.start.line);
+    PrintRange(src, LineStart(src, s.start.offset), s.start.offset);
+    print("{}", text);
+    PrintRange(src, s.end.offset, LineEnd(src, s.end.offset));
+    print("\n");
 }
 
 pub void Render(Diag d, str path, str src) {
@@ -238,15 +328,21 @@ pub void Render(Diag d, str path, str src) {
     // tabs have to be copied through, so this stays a loop
     var i = begin;
     while (i < d.span.start.offset) {
-        if (src[i] == '\t') { print("\t"); } else { print(" "); }
+        if (src[i] == '\t') { print("\t"); }
+        else if (!IsContinuation((u8)src[i])) { print(" "); }
         i += 1;
     }
 
     // at least one caret, never past the end of the line
     var stop = d.span.end.offset;
     if (stop > end) { stop = end; }
-    u64 carets = 1u;
-    if (stop > d.span.start.offset) { carets = (u64)(stop - d.span.start.offset); }
+    u64 carets = 0u;
+    var k = d.span.start.offset;
+    while (k < stop) {
+        if (!IsContinuation((u8)src[k])) { carets += 1; }
+        k += 1;
+    }
+    if (carets == 0) { carets = 1u; }
     print("{}", Repeat { '^', carets });
 
     PrintLabel(d.kind);
@@ -268,8 +364,23 @@ pub void Render(Diag d, str path, str src) {
         Option::None => {},
     }
 
-    switch (d.fix) {
-        Option::Some { value } => { print("fix:  {}\n", value.text); },
+    bool hasNotes = false;
+    switch (d.why) {
+        Option::Some { value } => { hasNotes = true; },
         Option::None => {},
     }
+
+    switch (d.fix) {
+        Option::Some { value } => {
+            hasNotes = true;
+            print("fix:  {}\n", value.text);
+            switch (value.edit) {
+                Option::Some { value } => { PrintEdit(src, value.1, value.2); },
+                Option::None => {},
+            }
+        },
+        Option::None => {},
+    }
+
+    if (hasNotes) { print("\n"); }
 }

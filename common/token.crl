@@ -135,9 +135,25 @@ pub struct Position {
 pub struct Span {
     Position start;
     Position end;
+    
+    #[[inline]]
+    Span make(Position start, Position end) {
+        return Span {
+            .start = start,
+            .end = end
+        };
+    }
 }
 
 pub struct Token {
     TokenKind kind;
     Span span;
+    
+    #[[inline]]
+    Token makeToken(TokenKind kind, Span span) {
+        return Token {
+            .kind = kind,
+            .span = span
+        };
+    }
 }

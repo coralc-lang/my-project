@@ -29,7 +29,7 @@ pub str HostOs() {
         // web
         emscripten => "emscripten",
 
-        else => "Invalid platform! Select one from the list with `--platform`!"
+        // else => "Invalid platform! Select one from the list with `--platform`!"
     };
 }
 
