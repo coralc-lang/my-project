@@ -11,13 +11,13 @@ the Cax compiler.
 
 ## Documents
 
-- [`docs/lang.md`](docs/lang.md) — canonical v0 language specification
-- [`docs/grammar.md`](docs/grammar.md) — EBNF grammar, precedence, and parsing traps
-- [`docs/lexer.md`](docs/lexer.md) — lexer design, tokens, and full method API
-- [`docs/parser.md`](docs/parser.md) — AST, parser design, and full method API
-- [`docs/semantics.md`](docs/semantics.md) — static and dynamic semantics
-- [`docs/memory-model.md`](docs/memory-model.md) — allocator, COW, arenas, raw bindings
-- [`docs/archive/`](docs/archive/) — non-normative early design notes
+- [`.docs/lang.md`](.docs/lang.md) — canonical v0 language specification
+- [`.docs/grammar.md`](.docs/grammar.md) — EBNF grammar, precedence, and parsing traps
+- [`.docs/lexer.md`](.docs/lexer.md) — lexer design, tokens, and full method API
+- [`.docs/parser.md`](.docs/parser.md) — AST, parser design, and full method API
+- [`.docs/semantics.md`](.docs/semantics.md) — static and dynamic semantics
+- [`.docs/memory-model.md`](.docs/memory-model.md) — allocator, COW, arenas, raw bindings
+- [`.docs/archive/`](.docs/archive/) — non-normative early design notes
 
 The spec is canonical. The archive is kept for history and may contradict the
 current design.

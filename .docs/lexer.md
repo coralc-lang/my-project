@@ -359,7 +359,7 @@ use XID_Start/XID_Continue and define normalisation rules.
 | `lex_char() TokenKind` | `'x'` or `'\n'` etc. |
 | `lex_string() TokenKind` | Consume the opening quote and enter string mode |
 | `lex_string_text() TokenKind` | Consume one raw text span until a string/interpolation delimiter |
-| `lex_escape() bool` | Consume one escape sequence |
+| `lex_escape() bool` | Consume one escape sequence; `false` = incomplete or invalid, caller must stop at a token boundary and let the open literal be reported |
 | `lex_interp_start() TokenKind` | Handle `{` inside a string; push interpolation mode |
 | `lex_interp_end() TokenKind` | Handle `}` at interpolation depth zero; pop mode |
 

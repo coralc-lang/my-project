@@ -4,7 +4,7 @@ No Cax compiler exists yet, so this directory is a placeholder for the test
 suite. The lexer design is intentionally left to the user; tests should be
 added alongside the implementation.
 
-## Planned suites
+## Placnned suites
 
 - **Lexer:** tokens, spans, semicolon tokens, newline-as-whitespace, comments,
   string interpolation modes, nested strings/interpolations, doubled braces and

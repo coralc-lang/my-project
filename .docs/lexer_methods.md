@@ -97,6 +97,14 @@ expect(byte, error_kind):
     error_here(error_kind)
     return false
 
+finish_utf8_scalar():                 // consume continuation bytes of the scalar
+    while not at_end() and (peek_byte() & 0xC0) == 0x80:
+        bump()
+
+bump_scalar():                        // consume one whole UTF-8 scalar
+    bump()                            // lead byte
+    finish_utf8_scalar()
+
 mark():                return Position { offset: pos, line, col }
 span_from(start):      return Span { start, end: mark() }
 span_here():           return Span { start: mark(), end: mark() }
@@ -312,13 +320,18 @@ lex_char():
         error(span_from(start), UnterminatedChar)
         return CharLit
 
-    if peek_byte() == '\\': lex_escape()
-    else: bump one whole UTF-8 scalar
+    if peek_byte() == '\\':
+        lex_escape()                   // false: incomplete or already reported; fall through,
+                                       // the closing checks below report an unclosed char
+    else:
+        bump_scalar()
 
     if eat('\''): return CharLit
 
+    // not closed: either too long, or the escape stopped at EOF/newline
     while not at_end() and peek_byte() is not '\'', '\n' or '\r':
-        if bump() == '\\' and peek_byte() is not '\n' or '\r': bump()
+        if bump() == '\\' and peek_byte() is not '\n' and peek_byte() is not '\r':
+            bump()
     if eat('\''): error(span_from(start), CharTooLong)
     else:         error(span_from(start), UnterminatedChar)
     return CharLit
@@ -357,7 +370,8 @@ lex_string_text():
             else:
                 s = mark(); bump()
                 error(span_from(s), UnescapedBraceInString)
-        else if c == '\\': lex_escape()
+        else if c == '\\':
+            if not lex_escape(): break // incomplete: caller reports the open literal
         else: bump()
     return StringText
 
@@ -366,33 +380,36 @@ lex_escape():
     bump()                                // backslash
 
     if at_end() or isNewline(peek_byte()):
-        return false                      // caller reports the open literal
+        return false                      // incomplete: caller reports the open literal
 
     c = bump()
-    if c is 'n', 'r', 't', '\\', '"', '\'', '{', '}' or '0':
-        return true
-
-    if c == 'u':
-        if eat('{'):
-            value = 0
-            count = 0
-            while not at_end() and isHexDigit(peek_byte()):
-                d = bump()
-                if count < 6:
-                    value = value * 16 + digitValue(d)
-                count += 1
-            if eat('}') and 1 <= count <= 6 and charIsValid((char)value):
-                return true
-        // falls through on missing '{', bad hex count, missing '}', or non-scalar
-    else:
-        finish_utf8_scalar(c)
+    switch (c) {
+        'n' | 'r' | 't' | '\\' | '"' | '\'' | '{' | '}' | '0' => return true,
+        'u' => {
+            if eat('{'):
+                value: u32 = 0
+                count = 0
+                while not at_end() and isHexDigit(peek_byte()):
+                    d = bump()
+                    if count < 6:
+                        value = value * 16 + digitValue(d)
+                    count += 1
+                if eat('}') and 1 <= count and count <= 6 and charIsValid(value):
+                    return true
+            // falls through on missing '{', empty or long hex, missing '}', or non-scalar
+        },
+        else => {
+            finish_utf8_scalar()          // keep an invalid multi-byte scalar intact
+        },
+    }
 
     error(span_from(start), InvalidEscape)
     return false
 
-finish_utf8_scalar():
-    while not at_end() and (peek_byte() & 0xC0) == 0x80:
-        bump()
+// `false` means one of two things, and the caller must treat them alike by
+// returning to a token boundary and letting the next call report the open
+// literal: incomplete (no diagnostic yet) or invalid (InvalidEscape already
+// pushed). `true` is the only "consumed, carry on" case.
 
 lex_interp_start():
     bump()                             // {
@@ -461,7 +478,7 @@ lex_bang():  bump(); return Bang       // only after != has been ruled out
 
 ```text
 error(span, kind):     diagnostics.push(Diag { severity: Error, kind, file, span, why: None, fix: None })
-error_here(kind):      error(span_here(), kind)
+error_here(kind):      error(span_here(), kind)      // empty span at the cursor; consumes nothing
 warn(span, kind):      diagnostics.push(Diag { severity: Warning, kind, file, span, why: None, fix: None })
 
 synthetic(kind, span): return Token { kind, span }      // span is empty
@@ -469,7 +486,7 @@ synthetic(kind, span): return Token { kind, span }      // span is empty
 recover_unknown():
     start = mark()
     c = bump()
-    while peek_byte() is a UTF-8 continuation byte: bump()   // one error per character
+    finish_utf8_scalar()                                 // one error per character
     if no InvalidUtf8 was reported at start.offset:
         error(span_from(start), UnknownChar { c })
     return Unknown
